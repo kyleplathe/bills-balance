@@ -24,12 +24,20 @@ struct ReportsView: View {
     @State private var selectedTransaction: LedgerEntry?
     @State private var showCategorizeReview = false
     @State private var showingUsdBtcBacktest = false
+    @State private var showingTaxReport = false
     @State private var selectedAnchor: Date?
     @State private var isRecenteringPager = false
     @State private var cachedPageAnchors: [Date] = []
 
     private var walletPeriod: ReportsViewModel.WalletPeriod {
         reportsViewModel.lastUsedWalletPeriod
+    }
+
+    private var scopeBinding: Binding<LedgerScope> {
+        Binding(
+            get: { reportsViewModel.ledgerScope },
+            set: { reportsViewModel.setLedgerScope($0) }
+        )
     }
 
     private var walletPeriodBinding: Binding<ReportsViewModel.WalletPeriod> {
@@ -61,18 +69,6 @@ struct ReportsView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button {
-                        let next: ReportsViewModel.CreditCardViewMode =
-                            reportsViewModel.creditCardViewMode == .payments ? .transactions : .payments
-                        reportsViewModel.setCreditCardViewMode(next)
-                    } label: {
-                        Label(
-                            reportsViewModel.creditCardViewMode == .payments
-                                ? "Show Card Transactions"
-                                : "Show Card Payments",
-                            systemImage: "creditcard"
-                        )
-                    }
                     let uncatCount = accountViewModel.uncategorizedEntryCount()
                     if uncatCount > 0 {
                         Button {
@@ -80,6 +76,11 @@ struct ReportsView: View {
                         } label: {
                             Label("Review Uncategorized (\(uncatCount))", systemImage: "tag")
                         }
+                    }
+                    Button {
+                        showingTaxReport = true
+                    } label: {
+                        Label("Tax Expense Report", systemImage: "doc.text")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -153,8 +154,12 @@ struct ReportsView: View {
                 reportsViewModel.loadWeekReport()
             }
         }
-        .onChange(of: reportsViewModel.creditCardViewMode) { _, _ in
-            handleCreditCardViewModeChange()
+        .onChange(of: reportsViewModel.ledgerScope) { _, _ in
+            reportsViewModel.refresh()
+        }
+        .navigationDestination(isPresented: $showingTaxReport) {
+            TaxExpenseReportView()
+                .environmentObject(reportsViewModel)
         }
     }
 
@@ -257,6 +262,7 @@ struct ReportsView: View {
                 Text(snapshot?.title ?? fallbackTitle)
                     .font(.system(size: 34, weight: .bold))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                LedgerScopeChip(scope: scopeBinding)
 
                 if let snapshot {
                     if snapshot.hasActivity {
@@ -311,12 +317,18 @@ struct ReportsView: View {
         usdBtcActivityCardIfAvailable
         WalletIncomeFeesRows(
             income: snapshot.income,
-            creditCardSpending: snapshot.creditCardSpending,
+            creditCardSpending: snapshot.period == .month ? 0 : snapshot.creditCardSpending,
             appeared: appeared,
             onIncomeTap: {
                 selectedCategory = "Income"
             }
         )
+        if snapshot.period == .month {
+            CreditCardMonthCards(
+                reports: reportsViewModel.creditCardMonthReports(for: snapshot.anchorDate),
+                onTransaction: { selectedTransaction = $0 }
+            )
+        }
         if !snapshot.byCategory.isEmpty {
             WalletCategorySection(
                 items: snapshot.byCategory,
@@ -430,16 +442,6 @@ struct ReportsView: View {
         }
     }
 
-    private func handleCreditCardViewModeChange() {
-        switch walletPeriod {
-        case .week:
-            reportsViewModel.loadWeekReport()
-        case .month:
-            reportsViewModel.loadMonthlyReport()
-        case .year:
-            reportsViewModel.loadYearWrapReport()
-        }
-    }
 }
 
 #Preview {

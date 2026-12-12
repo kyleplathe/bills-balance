@@ -19,6 +19,12 @@
 		DE72A2012FDC9A01004756CF /* AccountCurrencyPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE72A1012FDC9A01004756CF /* AccountCurrencyPreference.swift */; };
 		DE57F0012F09FF0001 /* LiveDateTimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57F0022F09FF0001 /* LiveDateTimeView.swift */; };
 		DE5E0D092FDC8C0A004756CF /* SupabaseSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D082FDC8C0A004756CF /* SupabaseSupport.swift */; };
+		E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100112FDC0001004756CF /* LedgerKind.swift */; };
+		E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100122FDC0001004756CF /* LedgerFields.swift */; };
+		E5E100232FDC0001004756CF /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100132FDC0001004756CF /* CloudSync.swift */; };
+		E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100142FDC0001004756CF /* CloudSyncViews.swift */; };
+		E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */; };
+		E5E100032FDC0001004756CF /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = E5E100022FDC0001004756CF /* Supabase */; };
 		DE5E0D0B2FDC8C24004756CF /* CoreDataConvenience.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D0A2FDC8C24004756CF /* CoreDataConvenience.swift */; };
 		DE61A2012FDC9101004756CF /* RecurrenceCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1012FDC9101004756CF /* RecurrenceCalculator.swift */; };
 		DE61A2022FDC9102004756CF /* DuplicateBillGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1022FDC9102004756CF /* DuplicateBillGuard.swift */; };
@@ -93,6 +99,13 @@
 /* Begin PBXFileReference section */
 		A1234567890123456789012345678921 /* BillsAndBalance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BillsAndBalance.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = BillsAndBalance.xcdatamodel; sourceTree = "<group>"; };
+		E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "BillsAndBalance 2.xcdatamodel"; sourceTree = "<group>"; };
+		E5E100312FDC0001004756CF /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Shared.xcconfig; sourceTree = "<group>"; };
+		E5E100112FDC0001004756CF /* LedgerKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerKind.swift; sourceTree = "<group>"; };
+		E5E100122FDC0001004756CF /* LedgerFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerFields.swift; sourceTree = "<group>"; };
+		E5E100132FDC0001004756CF /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		E5E100142FDC0001004756CF /* CloudSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncViews.swift; sourceTree = "<group>"; };
+		E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaxExpenseReportView.swift; sourceTree = "<group>"; };
 		DE546C272F04AEAE004F8E56 /* CategoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryManager.swift; sourceTree = "<group>"; };
 		DE546C2A2F04AEB00048E56 /* CategorySuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySuggester.swift; sourceTree = "<group>"; };
 		DE546C2C2F04AEC00048E56 /* ReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsView.swift; sourceTree = "<group>"; };
@@ -174,6 +187,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E5E100032FDC0001004756CF /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -226,6 +240,12 @@
 				DE69A1022FDC9F03004756CF /* AutoPayShortfall.swift */,
 				DE63A1012FDC9601004756CF /* StatementImportMatching.swift */,
 				DE63A1022FDC9602004756CF /* ActivityLedgerRules.swift */,
+				E5E100112FDC0001004756CF /* LedgerKind.swift */,
+				E5E100122FDC0001004756CF /* LedgerFields.swift */,
+				E5E100132FDC0001004756CF /* CloudSync.swift */,
+				E5E100142FDC0001004756CF /* CloudSyncViews.swift */,
+				E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */,
+				E5E100312FDC0001004756CF /* Shared.xcconfig */,
 				DE63A1032FDC9603004756CF /* BillBtcBacktest.swift */,
 				DE61A1042FDC9104004756CF /* RelativeDateFormatter.swift */,
 				DE61A1052FDC9105004756CF /* AccountExport.swift */,
@@ -373,6 +393,9 @@
 			dependencies = (
 			);
 			name = BillsAndBalance;
+			packageProductDependencies = (
+				E5E100022FDC0001004756CF /* Supabase */,
+			);
 			productName = BillsAndBalance;
 			productReference = A1234567890123456789012345678921 /* BillsAndBalance.app */;
 			productType = "com.apple.product-type.application";
@@ -427,6 +450,9 @@
 			productRefGroup = A1234567890123456789012345678934 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
+			packageReferences = (
+				E5E100012FDC0001004756CF /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			targets = (
 				A1234567890123456789012345678935 /* BillsAndBalance */,
 				DE61B1002FDC9200004756CF /* BillsAndBalanceTests */,
@@ -508,6 +534,11 @@
 				DE69A2022FDC9F04004756CF /* AutoPayShortfall.swift in Sources */,
 				DE63A2012FDC9601004756CF /* StatementImportMatching.swift in Sources */,
 				DE63A2022FDC9602004756CF /* ActivityLedgerRules.swift in Sources */,
+				E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */,
+				E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */,
+				E5E100232FDC0001004756CF /* CloudSync.swift in Sources */,
+				E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */,
+				E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */,
 				DE63A2032FDC9603004756CF /* BillBtcBacktest.swift in Sources */,
 				DE61A2042FDC9104004756CF /* RelativeDateFormatter.swift in Sources */,
 				DE61A2052FDC9105004756CF /* AccountExport.swift in Sources */,
@@ -674,6 +705,7 @@
 		};
 		A1234567890123456789012345678943 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E5E100312FDC0001004756CF /* Shared.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -712,6 +744,7 @@
 		};
 		A1234567890123456789012345678944 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E5E100312FDC0001004756CF /* Shared.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -820,13 +853,33 @@
 			isa = XCVersionGroup;
 			children = (
 				DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */,
+				E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */,
 			);
-			currentVersion = DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */;
+			currentVersion = E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */;
 			path = BillsAndBalance.xcdatamodeld;
 			sourceTree = "<group>";
 			versionGroupType = wrapper.xcdatamodel;
 		};
 /* End XCVersionGroup section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		E5E100012FDC0001004756CF /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E5E100022FDC0001004756CF /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E5E100012FDC0001004756CF /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A1234567890123456789012345678939 /* Project object */;
 }

@@ -1,6 +1,6 @@
 # Feature Implementation Status
 
-Updated for App Store v1 (local-first).
+Updated December 12, 2026.
 
 ## Implemented
 
@@ -14,15 +14,18 @@ Updated for App Store v1 (local-first).
 - BTC display format and starting-balance input stay in sync in Account Editor; Bitcoin UI stays hidden until a BTC digital wallet exists
 - Custom categories via `CategoryManager` / `CategoryPicker`
 - Activity reports (week / month / year) with `CategoryManager` injected so the sheet does not crash
-- On-device Core Data only; optional Face ID lock; user-initiated Files / iCloud Drive export
+- On-device Core Data; optional email sign-in and confirmed upload to Supabase; optional Face ID lock; user-initiated Files / iCloud Drive export
+- Personal / business scope, per-card monthly spending versus payments, and a Schedule C tax expense report with CSV export
+- Statement import keeps `externalId` and `merchantName`, and shows a reconciliation delta when a statement ending balance is set
 - Onboarding: Start Empty vs Try Sample Data
 - Privacy policy and support links in Manage Accounts
 
 ## Intentionally parked
 
 - CloudKit auto-sync (`cloudKitContainerOptions` stays nil; entitlements have no iCloud)
-- Supabase (auth, RLS, bill repository). Stubs keep the target compiling. Real WIP is in `Parked/SupabaseWIP/`.
-- Automatic bank feeds. Import remains CSV/JSON and manual entry.
+- The older bills-only Supabase WIP in `Parked/SupabaseWIP/` is not in the target. Sync lives in `CloudSync.swift`.
+- Automatic bank feeds. Plaid is a column and a source value. Import remains CSV/JSON and manual entry.
+- Cloudflare Worker deploy. `mcp/` is ready; publish it with Wrangler from an authenticated machine.
 - Statement import rewrite
 
 ## Tests

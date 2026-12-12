@@ -113,6 +113,59 @@ struct ExpenseReportData {
     var total: Decimal
 }
 
+struct TaxExpenseRow: Identifiable {
+    let id: UUID
+    let date: Date
+    let title: String
+    let merchant: String
+    let amount: Decimal
+    let deductible: Decimal
+    let category: String
+    let accountName: String
+    let receiptNote: String
+    let section: String
+}
+
+struct TaxCategorySection: Identifiable {
+    var id: String { name }
+    let name: String
+    let gross: Decimal
+    let deductible: Decimal
+    let rows: [TaxExpenseRow]
+}
+
+struct TaxExpenseReport {
+    let year: Int
+    let scheduleC: [TaxCategorySection]
+    let untagged: [TaxExpenseRow]
+    let ownerPaid: [TaxCategorySection]
+
+    var untaggedCount: Int { untagged.count }
+    var untaggedTotal: Decimal { untagged.reduce(0) { $0 + $1.amount } }
+    var deductibleTotal: Decimal {
+        scheduleC.reduce(0) { $0 + $1.deductible } + ownerPaid.reduce(0) { $0 + $1.deductible }
+    }
+}
+
+struct CardMonthLine: Identifiable {
+    let id: NSManagedObjectID
+    let entry: LedgerEntry
+    let amount: Decimal
+    let title: String
+}
+
+struct CardMonthReport: Identifiable {
+    let id: NSManagedObjectID
+    let title: String
+    let spent: Decimal
+    let paid: Decimal
+    let netLabel: String
+    let byCategory: [(name: String, amount: Decimal)]
+    let byMerchant: [(name: String, amount: Decimal)]
+    let purchases: [CardMonthLine]
+    let payments: [CardMonthLine]
+}
+
 // MARK: - Helpers
 
 private func isDigitalWallet(_ account: Account?) -> Bool {
@@ -210,6 +263,9 @@ final class ReportsViewModel: ObservableObject {
     @Published var expenseReportStart: Date = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
     @Published var expenseReportEnd: Date = Date()
     @Published var expenseReportAccountId: UUID?
+    @Published var ledgerScope: LedgerScope = .all
+    @Published var taxYear: Int = Calendar.current.component(.year, from: Date())
+    @Published var taxReport: TaxExpenseReport?
 
     private let context: NSManagedObjectContext
     private let bitcoinPriceService: BitcoinPriceService
@@ -448,26 +504,22 @@ final class ReportsViewModel: ObservableObject {
         var byCategory: [String: Decimal] = [:]
         let entries = fetchEntries(from: start, to: end)
         for entry in entries {
-            guard let account = entry.account, !account.isHiddenFlag else { continue }
-            guard includeInActivity(entry) else { continue }
-            let usd = reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService)
-            if usd > 0 {
-                income += usd
-            } else {
-                let parts = spendingParts(for: entry, account: account, btcService: bitcoinPriceService)
-                // Purchase total (principal + tax) + fees = money spent; fees tracked separately.
-                expenses += parts.principal + parts.salesTax
-                let cat = entry.category?.isEmpty == false ? entry.category! : "Uncategorized"
-                byCategory[cat, default: 0] += parts.principal
-                if parts.salesTax > 0 {
-                    byCategory["Sales Tax", default: 0] += parts.salesTax
-                }
-                if parts.fee > 0 {
-                    fees += parts.fee
-                    byCategory["Digital Wallet Fees", default: 0] += parts.fee
-                }
+            let effect = activityEffect(entry)
+            guard effect.include else { continue }
+            income += effect.income
+            expenses += effect.purchase
+            fees += effect.fee
+            if effect.categoryAmount != 0 {
+                byCategory[effect.category, default: 0] += effect.categoryAmount
+            }
+            if effect.salesTax > 0 {
+                byCategory["Sales Tax", default: 0] += effect.salesTax
+            }
+            if effect.fee > 0 {
+                byCategory["Digital Wallet Fees", default: 0] += effect.fee
             }
         }
+        byCategory = byCategory.filter { $0.value > 0 }
         let comparison = comparablePreviousSpending(for: period, date: date)
         return ActivityPeriodSnapshot(
             period: period,
@@ -485,10 +537,10 @@ final class ReportsViewModel: ObservableObject {
 
     /// Spending total used by both the Balance activity chip and Activity Total Spending.
     func periodSpendingTotal(for period: WalletPeriod, date: Date? = nil) -> Decimal {
-        categoryBreakdownByPeriod(period: period, date: date ?? presentPeriodAnchor())
-            .reduce(into: Decimal(0)) { sum, bucket in
-                sum += bucket.categories.reduce(Decimal(0)) { $0 + $1.amount }
-            }
+        let (start, end) = periodBounds(for: period, date: date ?? presentPeriodAnchor())
+        return fetchEntries(from: start, to: end).reduce(Decimal(0)) { sum, entry in
+            sum + activityEffect(entry).netSpending
+        }
     }
 
     func refreshAdjacentSnapshots() {
@@ -550,20 +602,9 @@ final class ReportsViewModel: ObservableObject {
     }
 
     private func spendingIncludingFees(from start: Date, to end: Date) -> Decimal {
-        let entries = fetchEntries(from: start, to: end)
-        var total: Decimal = 0
-        for entry in entries {
-            guard let account = entry.account, !account.isHiddenFlag else { continue }
-            guard includeInActivity(entry) else { continue }
-            let usd = reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService)
-            if usd < 0 {
-                total += abs(usd)
-            }
-            if isDigitalWallet(account) {
-                total += calculateDigitalWalletFee(for: entry, account: account, btcService: bitcoinPriceService)
-            }
+        return fetchEntries(from: start, to: end).reduce(Decimal(0)) { sum, entry in
+            sum + activityEffect(entry).netSpending
         }
-        return total
     }
 
     func setLastUsedWalletPeriod(_ p: WalletPeriod) {
@@ -1169,14 +1210,45 @@ final class ReportsViewModel: ObservableObject {
     }
 
     private func includeInActivity(_ entry: LedgerEntry) -> Bool {
-        guard let account = entry.account, !account.isHiddenFlag else { return false }
-        return ActivityLedgerRules.includeInTotals(
-            accountType: account.type,
-            isCredit: entry.isCredit,
-            title: entry.title ?? "",
-            cardNames: cardNames,
-            category: entry.category
-        )
+        activityEffect(entry).include
+    }
+
+    private struct ActivityEffect {
+        var include = false
+        var income: Decimal = 0
+        var purchase: Decimal = 0
+        var fee: Decimal = 0
+        var salesTax: Decimal = 0
+        var category = "Uncategorized"
+        var categoryAmount: Decimal = 0
+        var netSpending: Decimal { purchase + fee }
+    }
+
+    private func activityEffect(_ entry: LedgerEntry) -> ActivityEffect {
+        guard let account = entry.account, !account.isHiddenFlag else { return .init() }
+        guard ledgerScope.matches(account.accountScope) else { return .init() }
+        let usd = abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService))
+        let category = entry.category?.isEmpty == false ? entry.category! : "Uncategorized"
+        switch entry.storedKind {
+        case LedgerKind.income:
+            return .init(include: true, income: usd)
+        case LedgerKind.refund:
+            return .init(include: true, purchase: -usd, category: category, categoryAmount: -usd)
+        case LedgerKind.fee:
+            return .init(include: true, fee: usd, category: "Digital Wallet Fees")
+        case LedgerKind.spend:
+            let parts = spendingParts(for: entry, account: account, btcService: bitcoinPriceService)
+            return .init(
+                include: true,
+                purchase: parts.principal + parts.salesTax,
+                fee: parts.fee,
+                salesTax: parts.salesTax,
+                category: category,
+                categoryAmount: parts.principal
+            )
+        default:
+            return .init()
+        }
     }
 
     private func trackedBillTemplates() -> [BillBtcBacktest.Template] {
@@ -1243,8 +1315,7 @@ final class ReportsViewModel: ObservableObject {
             // Filter for income entries (positive USD amounts) from non-hidden accounts
             return entries.filter { entry in
                 guard let account = entry.account, !account.isHiddenFlag else { return false }
-                let usd = reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService)
-                return usd > 0 && includeInActivity(entry)
+                return entry.storedKind == LedgerKind.income && activityEffect(entry).include
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -1701,5 +1772,174 @@ final class ReportsViewModel: ObservableObject {
             let entryCategory = entry.category?.isEmpty == false ? entry.category! : "Uncategorized"
             return entryCategory == (categoryName ?? "Uncategorized")
         }.sorted { ($0.date ?? Date.distantPast) > ($1.date ?? Date.distantPast) }
+    }
+
+    func setLedgerScope(_ scope: LedgerScope) {
+        ledgerScope = scope
+        refresh()
+    }
+
+    func setTaxYear(_ year: Int) {
+        taxYear = year
+        loadTaxExpenseReport()
+    }
+
+    func creditCardMonthReports(for date: Date) -> [CardMonthReport] {
+        let (start, end) = periodBounds(for: .month, date: date)
+        let accounts = fetchNonHiddenAccounts().filter {
+            ActivityLedgerRules.isCreditAccount($0.type) && ledgerScope.matches($0.accountScope)
+        }
+        let entries = fetchEntries(from: start, to: end)
+        let month = DateFormatter()
+        month.dateFormat = "MMM"
+        return accounts.map { card in
+            let cardNames = [card.name ?? ""] + card.aliases
+            let purchases = entries.filter { entry in
+                entry.account?.objectID == card.objectID && (entry.storedKind == LedgerKind.spend || entry.storedKind == LedgerKind.fee || entry.storedKind == LedgerKind.refund)
+            }
+            let payments = entries.filter { entry in
+                guard entry.storedKind == LedgerKind.cardPayment else { return false }
+                guard let account = entry.account, !ActivityLedgerRules.isCreditAccount(account.type) else { return false }
+                if let group = entry.transferGroupIdValue,
+                   purchases.contains(where: { $0.transferGroupIdValue == group }) ||
+                    entries.contains(where: { $0.account?.objectID == card.objectID && $0.transferGroupIdValue == group }) {
+                    return true
+                }
+                let title = (entry.title ?? "").lowercased()
+                return cardNames.contains { name in
+                    !name.isEmpty && title.contains(name.lowercased())
+                }
+            }
+            let spent = purchases.reduce(Decimal(0)) { sum, entry in
+                let usd = abs(reportUSDAmount(for: entry, account: card, btcService: bitcoinPriceService))
+                return sum + LedgerKind.spendingContribution(kind: entry.storedKind, amount: usd, fee: 0)
+            }
+            let paid = payments.reduce(Decimal(0)) { sum, entry in
+                guard let account = entry.account else { return sum }
+                return sum + abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService))
+            }
+            var byCategory: [String: Decimal] = [:]
+            var byMerchant: [String: Decimal] = [:]
+            let lines: [CardMonthLine] = purchases.map { entry in
+                let usd = abs(reportUSDAmount(for: entry, account: card, btcService: bitcoinPriceService))
+                let signed = LedgerKind.spendingContribution(kind: entry.storedKind, amount: usd, fee: 0)
+                let category = entry.category?.isEmpty == false ? entry.category! : "Uncategorized"
+                byCategory[category, default: 0] += signed
+                let merchant = entry.displayMerchant.isEmpty ? "Untitled" : entry.displayMerchant
+                byMerchant[merchant, default: 0] += signed
+                return CardMonthLine(id: entry.objectID, entry: entry, amount: signed, title: entry.title ?? merchant)
+            }
+            let paymentLines = payments.map { entry in
+                let usd = abs(reportUSDAmount(for: entry, account: entry.account!, btcService: bitcoinPriceService))
+                return CardMonthLine(id: entry.objectID, entry: entry, amount: usd, title: entry.title ?? "Payment")
+            }
+            return CardMonthReport(
+                id: card.objectID,
+                title: "\(month.string(from: start)) \(card.name ?? "Card")",
+                spent: spent,
+                paid: paid,
+                netLabel: LedgerKind.cardNetLabel(spent: spent, paid: paid),
+                byCategory: byCategory.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 },
+                byMerchant: byMerchant.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 },
+                purchases: lines,
+                payments: paymentLines
+            )
+        }
+    }
+
+    func loadTaxExpenseReport() {
+        let year = taxYear
+        let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) ?? Date()
+        let end = calendar.date(byAdding: .year, value: 1, to: start) ?? start
+        let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
+        request.predicate = NSPredicate(format: "date >= %@ AND date < %@", start as NSDate, end as NSDate)
+        let entries = (try? context.fetch(request)) ?? []
+        var schedule: [String: [TaxExpenseRow]] = [:]
+        var untagged: [TaxExpenseRow] = []
+        var owner: [String: [TaxExpenseRow]] = [:]
+
+        for entry in entries {
+            guard let account = entry.account, !account.isHiddenFlag else { continue }
+            guard entry.storedKind == LedgerKind.spend || entry.storedKind == LedgerKind.fee || entry.storedKind == LedgerKind.refund else { continue }
+            let gross = LedgerKind.spendingContribution(kind: entry.storedKind, amount: abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService)))
+            guard gross != 0 else { continue }
+            let category = entry.taxCategoryValue
+            let tagged = ScheduleC.categories.contains(category)
+            let businessAccount = account.accountScope == "business"
+            let row = TaxExpenseRow(
+                id: entry.id ?? UUID(),
+                date: entry.date ?? start,
+                title: entry.title ?? "",
+                merchant: entry.merchantNameValue,
+                amount: gross,
+                deductible: ScheduleC.deductible(category: tagged ? category : nil, gross: gross),
+                category: tagged ? category : "",
+                accountName: account.name ?? "",
+                receiptNote: entry.receiptNoteValue,
+                section: businessAccount ? (tagged ? "schedule_c" : "untagged") : "owner_paid"
+            )
+            if businessAccount && tagged {
+                schedule[category, default: []].append(row)
+            } else if businessAccount && entry.isBusinessExpenseFlag {
+                untagged.append(row)
+            } else if !businessAccount && entry.isBusinessExpenseFlag && tagged {
+                owner[category, default: []].append(row)
+            }
+        }
+
+        func sections(_ buckets: [String: [TaxExpenseRow]]) -> [TaxCategorySection] {
+            ScheduleC.categories.compactMap { name in
+                guard let rows = buckets[name], !rows.isEmpty else { return nil }
+                let gross = rows.reduce(Decimal(0)) { $0 + $1.amount }
+                return TaxCategorySection(
+                    name: name,
+                    gross: gross,
+                    deductible: ScheduleC.deductible(category: name, gross: gross),
+                    rows: rows.sorted { $0.date > $1.date }
+                )
+            }
+        }
+
+        taxReport = TaxExpenseReport(
+            year: year,
+            scheduleC: sections(schedule),
+            untagged: untagged.sorted { $0.date > $1.date },
+            ownerPaid: sections(owner)
+        )
+    }
+
+    func taxCSV(_ report: TaxExpenseReport) -> String {
+        var lines = ["section,date,account,merchant,title,category,amount,deductible,receipt"]
+        func append(_ rows: [TaxExpenseRow]) {
+            for row in rows {
+                lines.append([
+                    row.section,
+                    isoDay(row.date),
+                    csv(row.accountName),
+                    csv(row.merchant),
+                    csv(row.title),
+                    csv(row.category),
+                    "\(row.amount)",
+                    "\(row.deductible)",
+                    csv(row.receiptNote)
+                ].joined(separator: ","))
+            }
+        }
+        for section in report.scheduleC { append(section.rows) }
+        append(report.untagged)
+        for section in report.ownerPaid { append(section.rows) }
+        return lines.joined(separator: "\n")
+    }
+
+    private func isoDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private func csv(_ value: String) -> String {
+        "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
     }
 }

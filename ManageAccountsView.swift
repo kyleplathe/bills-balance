@@ -50,6 +50,7 @@ struct ManageAccountsView: View {
     private var formContent: some View {
         Form {
             accountsSection
+            CloudSyncSettingsSection()
             backupSection
             privacySection
             dataManagementSection
@@ -79,32 +80,8 @@ struct ManageAccountsView: View {
             accountViewModel: accountViewModel
         ))
         .sheet(isPresented: $showingAccountEditor) {
-            AccountEditorSheet(account: accountToEdit) { name, type, startingBalance, isHidden, currency, btcDisplayFormat, feePercentage, startingBalanceUSD, startingBalanceBTCPrice, reserveBalance in
-                if let account = accountToEdit {
-                    accountViewModel.updateAccount(account,
-                                                   name: name,
-                                                   type: type,
-                                                   startingBalance: startingBalance,
-                                                   isHidden: isHidden,
-                                                   currency: currency,
-                                                   btcDisplayFormat: btcDisplayFormat,
-                                                   feePercentage: feePercentage,
-                                                   startingBalanceUSD: startingBalanceUSD,
-                                                   startingBalanceBTCPrice: startingBalanceBTCPrice,
-                                                   reserveBalance: reserveBalance)
-                } else {
-                    accountViewModel.addAccount(name: name,
-                                                type: type,
-                                                startingBalance: startingBalance,
-                                                isHidden: isHidden,
-                                                currency: currency,
-                                                btcDisplayFormat: btcDisplayFormat,
-                                                feePercentage: feePercentage,
-                                                startingBalanceUSD: startingBalanceUSD,
-                                                startingBalanceBTCPrice: startingBalanceBTCPrice,
-                                                reserveBalance: reserveBalance)
-                }
-                accountViewModel.fetchAccounts()
+            AccountEditorSheet(account: accountToEdit) { result in
+                accountViewModel.saveAccount(result, existing: accountToEdit)
             }
             .environmentObject(BitcoinPriceService.shared)
             .id(accountToEdit?.objectID)

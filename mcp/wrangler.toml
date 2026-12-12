@@ -1,0 +1,13 @@
+name = "bills-balance-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-12-12"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# Secrets (wrangler secret put), never commit values:
+# SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_JWT_SECRET

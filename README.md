@@ -1,13 +1,14 @@
 # Bills & Balance
 
-A local-first iOS checkbook and bills app: recurring bills, multi-account ledger, calendar, and activity reports. Persistence is **Core Data on this device**. Backup is a file you export to Files or iCloud Drive. There is no cloud account and no CloudKit sync in this release.
+A local-first iOS checkbook and bills app: recurring bills, multi-account ledger, calendar, and activity reports. Persistence is **Core Data on this device**. Optional cloud sync uploads to your Supabase project after you confirm. Backup is still a file you export to Files or iCloud Drive. CloudKit stays off.
 
 ## What’s in the app
 
 - **Bills** — recurrence, auto-pay, optional notifications, badge, categories, manage/import/export
 - **Balance** — multi-account ledger, cleared vs available, transfers, JSON backup in Manage Accounts, statement CSV import on the account
 - **Calendar** — month grid and day drawer for bills and income
-- **Activity** — week / month / year spending, income, fees, and categories
+- **Activity** — week / month / year spending, income, fees, categories, and per-card spending versus payments
+- **Tax** — Schedule C categories and a tax expense report with CSV export
 - **Extras** — onboarding with sample data, optional Face ID lock, CoinGecko BTC price only after a Bitcoin digital wallet
 
 ## Available balance
@@ -29,7 +30,9 @@ See [PRIVACY.md](PRIVACY.md). App Store listing copy is in [APP_STORE_LISTING.md
 ## Architecture
 
 - SwiftUI, iOS 17+, MVVM
-- Core Data model: `Bill`, `Account`, `LedgerEntry`, `Paycheck`
+- Core Data model: `Bill`, `Account`, `LedgerEntry`, `Paycheck`, `CategoryRecord`, `ImportBatch`
+- Spending uses `kind`: purchases and fees count, refunds net, transfers and card payments do not
+- Cloud sync: `CloudSync.swift`, anon key in an untracked `Config/Supabase.xcconfig` (see the example). The bot worker is in `mcp/` and is deployed separately with Wrangler
 - ViewModels: `BillViewModel`, `AccountViewModel`, `PaycheckViewModel`, `ReportsViewModel` (`@MainActor`)
 - Money math that must stay correct lives in testable types: `RecurrenceCalculator`, `DuplicateBillGuard`, `BalanceMath`, `TransactionCSVParser`, `FeeParsing`
 

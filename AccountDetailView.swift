@@ -81,19 +81,8 @@ struct AccountDetailView: View {
             }
         }
         .sheet(isPresented: $showingEditAccount) {
-            AccountEditorSheet(account: account) { name, type, startingBalance, isHidden, currency, btcDisplayFormat, feePercentage, startingBalanceUSD, startingBalanceBTCPrice, reserveBalance in
-                accountViewModel.updateAccount(account,
-                                               name: name,
-                                               type: type,
-                                               startingBalance: startingBalance,
-                                               isHidden: isHidden,
-                                               currency: currency,
-                                               btcDisplayFormat: btcDisplayFormat,
-                                               feePercentage: feePercentage,
-                                               startingBalanceUSD: startingBalanceUSD,
-                                               startingBalanceBTCPrice: startingBalanceBTCPrice,
-                                               reserveBalance: reserveBalance)
-                accountViewModel.fetchAccounts()
+            AccountEditorSheet(account: account) { result in
+                accountViewModel.saveAccount(result, existing: account)
             }
             .environmentObject(bitcoinPriceService)
         }
@@ -962,6 +951,12 @@ struct AccountDetailView: View {
         if result.keptBalance && result.importedCount > 0 {
             parts.append("Current balance is unchanged.")
         }
+        if result.updatedCount > 0 {
+            parts.append("Updated \(result.updatedCount) existing transaction\(result.updatedCount == 1 ? "" : "s").")
+        }
+        if let delta = result.reconciliationDelta {
+            parts.append("Statement reconciliation difference \(delta.formatted(.currency(code: "USD"))).")
+        }
         return Text(parts.joined(separator: " "))
     }
 
@@ -1002,13 +997,15 @@ struct AccountDetailView: View {
         }
     }
 
-    private func handleStatementImport(account: Account, transactions: [ParsedStatementTransaction], keepCurrentBalance: Bool) {
+    private func handleStatementImport(account: Account, transactions: [ParsedStatementTransaction], keepCurrentBalance: Bool, statementEndingBalance: Decimal?) {
         let result = StatementImportRunner.importTransactions(
             account: account,
             transactions: transactions,
             keepCurrentBalance: keepCurrentBalance,
             accountViewModel: accountViewModel,
-            billViewModel: billViewModel
+            billViewModel: billViewModel,
+            statementEndingBalance: statementEndingBalance,
+            fileName: statementImportFileName
         )
         reportsViewModel.refresh()
         statementImportResult = result

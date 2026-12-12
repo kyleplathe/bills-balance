@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0" lastSavedToolsVersion="22522" systemVersion="23F79" minimumToolsVersion="Automatic" sourceLanguage="Swift" usedWithCloudKit="YES" userDefinedModelVersionIdentifier="">
+    <entity name="Bill" representedClassName="Bill" syncable="YES" codeGenerationType="class">
+        <attribute name="amount" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="autoPay" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="dueDate" optional="YES" indexed="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="isPaid" optional="YES" indexed="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="name" optional="YES" attributeType="String"/>
+        <attribute name="notes" optional="YES" attributeType="String"/>
+        <attribute name="paymentCard" optional="YES" attributeType="String"/>
+        <attribute name="paidDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="recurrenceInterval" optional="YES" attributeType="Integer 16" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="recurrenceType" optional="YES" attributeType="String" defaultValueString="none"/>
+        <attribute name="seriesId" optional="YES" indexed="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="category" optional="YES" attributeType="String"/>
+        <attribute name="trackInBitcoin" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="bills" inverseEntity="Account"/>
+        <relationship name="ledgerEntries" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="LedgerEntry" inverseName="bill" inverseEntity="LedgerEntry"/>
+        <fetchIndex name="byDueDate">
+            <fetchIndexElement property="dueDate" type="binary" order="ascending"/>
+        </fetchIndex>
+        <fetchIndex name="bySeriesId">
+            <fetchIndexElement property="seriesId" type="binary" order="ascending"/>
+        </fetchIndex>
+        <fetchIndex name="byIsPaid">
+            <fetchIndexElement property="isPaid" type="binary" order="ascending"/>
+        </fetchIndex>
+    </entity>
+    <entity name="Account" representedClassName="Account" syncable="YES" codeGenerationType="class">
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="name" optional="YES" attributeType="String"/>
+        <attribute name="order" optional="YES" attributeType="Integer 16" defaultValueString="0" usesScalarValueType="YES"/>
+        <attribute name="startingBalance" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="type" optional="YES" attributeType="String" defaultValueString="cash"/>
+        <attribute name="isSnapshot" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="snapshotBalance" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="isHidden" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="currency" optional="YES" attributeType="String" defaultValueString="USD"/>
+        <attribute name="btcDisplayFormat" optional="YES" attributeType="String" defaultValueString="sats"/>
+        <attribute name="feePercentage" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="startingBalanceUSD" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="startingBalanceBTCPrice" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="reserveBalance" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+
+        <attribute name="scope" optional="YES" attributeType="String" defaultValueString="personal"/>
+        <attribute name="institution" optional="YES" attributeType="String"/>
+        <attribute name="last4" optional="YES" attributeType="String"/>
+        <attribute name="plaidAccountId" optional="YES" attributeType="String"/>
+        <attribute name="creditLimit" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
+        <attribute name="statementDay" optional="YES" attributeType="Integer 16" usesScalarValueType="YES"/>
+        <attribute name="paymentDueDay" optional="YES" attributeType="Integer 16" usesScalarValueType="YES"/>
+        <attribute name="aliasesJSON" optional="YES" attributeType="String"/>
+        <relationship name="bills" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Bill" inverseName="account" inverseEntity="Bill"/>
+        <relationship name="importBatches" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="ImportBatch" inverseName="account" inverseEntity="ImportBatch"/>
+        <relationship name="paychecks" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="Paycheck" inverseName="account" inverseEntity="Paycheck"/>
+        <relationship name="ledgerEntries" optional="YES" toMany="YES" deletionRule="Cascade" destinationEntity="LedgerEntry" inverseName="account" inverseEntity="LedgerEntry"/>
+    </entity>
+    <entity name="LedgerEntry" representedClassName="LedgerEntry" syncable="YES" codeGenerationType="class">
+        <attribute name="amount" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="date" optional="YES" indexed="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="entryType" optional="YES" attributeType="String" defaultValueString="debit"/>
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="isCredit" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="isReconciled" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="notes" optional="YES" attributeType="String"/>
+        <attribute name="title" optional="YES" attributeType="String"/>
+        <attribute name="category" optional="YES" attributeType="String"/>
+        <attribute name="btcAmount" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
+        <attribute name="usdAmount" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
+        <attribute name="btcPriceAtTransaction" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
+        <attribute name="feeAmount" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="merchantName" optional="YES" attributeType="String"/>
+        <attribute name="externalId" optional="YES" attributeType="String"/>
+        <attribute name="source" optional="YES" attributeType="String" defaultValueString="manual"/>
+        <attribute name="pending" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="transferGroupId" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="kind" optional="YES" attributeType="String" defaultValueString="spend"/>
+        <attribute name="isBusinessExpense" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="taxCategory" optional="YES" attributeType="String"/>
+        <attribute name="receiptNote" optional="YES" attributeType="String"/>
+        <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="ledgerEntries" inverseEntity="Account"/>
+        <relationship name="importBatch" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="ImportBatch" inverseName="entries" inverseEntity="ImportBatch"/>
+        <relationship name="bill" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Bill" inverseName="ledgerEntries" inverseEntity="Bill"/>
+        <fetchIndex name="byDate">
+            <fetchIndexElement property="date" type="binary" order="ascending"/>
+        </fetchIndex>
+    </entity>
+    <entity name="Paycheck" representedClassName="Paycheck" syncable="YES" codeGenerationType="class">
+        <attribute name="amount" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="autoReconcile" optional="YES" attributeType="Boolean" defaultValueString="YES" usesScalarValueType="YES"/>
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="firstDepositDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="name" optional="YES" attributeType="String"/>
+        <attribute name="notes" optional="YES" attributeType="String"/>
+        <attribute name="recurrenceInterval" optional="YES" attributeType="Integer 16" defaultValueString="1" usesScalarValueType="YES"/>
+        <attribute name="recurrenceType" optional="YES" attributeType="String" defaultValueString="monthly"/>
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="paychecks" inverseEntity="Account"/>
+    </entity>
+
+    <entity name="CategoryRecord" representedClassName="CategoryRecord" syncable="YES" codeGenerationType="class">
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="name" optional="YES" attributeType="String"/>
+        <attribute name="color" optional="YES" attributeType="String"/>
+        <attribute name="isDefault" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+    </entity>
+    <entity name="ImportBatch" representedClassName="ImportBatch" syncable="YES" codeGenerationType="class">
+        <attribute name="id" optional="YES" attributeType="UUID" usesScalarValueType="NO"/>
+        <attribute name="source" optional="YES" attributeType="String" defaultValueString="csv"/>
+        <attribute name="fileName" optional="YES" attributeType="String"/>
+        <attribute name="periodStart" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="periodEnd" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="statementEndingBalance" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
+        <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="importBatches" inverseEntity="Account"/>
+        <relationship name="entries" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="LedgerEntry" inverseName="importBatch" inverseEntity="LedgerEntry"/>
+    </entity>
+</model>
+

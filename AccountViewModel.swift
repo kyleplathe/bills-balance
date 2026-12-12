@@ -99,6 +99,41 @@ class AccountViewModel: ObservableObject {
     }
     
     // MARK: - Accounts
+    func saveAccount(_ result: AccountEditorResult, existing: Account?) {
+        if let existing {
+            updateAccount(
+                existing,
+                name: result.name,
+                type: result.type,
+                startingBalance: result.startingBalance,
+                isHidden: result.isHidden,
+                currency: result.currency,
+                btcDisplayFormat: result.btcDisplayFormat,
+                feePercentage: result.feePercentage,
+                startingBalanceUSD: result.startingBalanceUSD,
+                startingBalanceBTCPrice: result.startingBalanceBTCPrice,
+                reserveBalance: result.reserve
+            )
+            existing.applyProfile(result)
+        } else {
+            let created = addAccount(
+                name: result.name,
+                type: result.type,
+                startingBalance: result.startingBalance,
+                isHidden: result.isHidden,
+                currency: result.currency,
+                btcDisplayFormat: result.btcDisplayFormat,
+                feePercentage: result.feePercentage,
+                startingBalanceUSD: result.startingBalanceUSD,
+                startingBalanceBTCPrice: result.startingBalanceBTCPrice,
+                reserveBalance: result.reserve
+            )
+            created.applyProfile(result)
+        }
+        saveContext()
+        fetchAccounts()
+    }
+
     @discardableResult
     func addAccount(name: String, type: String, startingBalance: Decimal, isHidden: Bool = false, currency: String = "USD", btcDisplayFormat: String = "sats", feePercentage: Decimal = 0, startingBalanceUSD: Decimal? = nil, startingBalanceBTCPrice: Decimal? = nil, reserveBalance: Decimal = 0) -> Account {
         let account = Account(context: context)
@@ -178,6 +213,7 @@ class AccountViewModel: ObservableObject {
     }
     
     func deleteAccount(_ account: Account) {
+        if let id = account.id { CloudDeletionQueue.record(entity: "account", id: id) }
         context.delete(account)
         saveContext()
         fetchAccounts()
@@ -551,6 +587,13 @@ class AccountViewModel: ObservableObject {
                 fromIsCreditAccount: LedgerTransfer.isCreditAccount(thisAccount.type)
             )
         }
+        let kind = (ActivityLedgerRules.isCreditAccount(thisAccount.type) || ActivityLedgerRules.isCreditAccount(otherAccount.type))
+            ? LedgerKind.cardPayment
+            : LedgerKind.transfer
+        entry.storedKind = kind
+        counterpart.storedKind = kind
+        entry.transferGroupIdValue = pairId
+        counterpart.transferGroupIdValue = pairId
     }
 
     func applyStartingBalanceOffset(to account: Account, delta: Decimal) {
@@ -563,6 +606,7 @@ class AccountViewModel: ObservableObject {
     func deleteLedgerEntries(_ entries: [LedgerEntry]) -> Int {
         guard !entries.isEmpty else { return 0 }
         for entry in entries {
+            if let id = entry.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
             if let bill = entry.bill {
                 // Leave bill paid state alone; only remove the imported ledger row.
                 entry.bill = nil
@@ -781,7 +825,15 @@ class AccountViewModel: ObservableObject {
                         paycheck: Paycheck? = nil,
                         feeAmount: Decimal? = nil,
                         isCreditOverride: Bool? = nil,
-                        save: Bool = true) -> LedgerEntry {
+                        save: Bool = true,
+                        merchantName: String? = nil,
+                        externalId: String? = nil,
+                        source: String? = nil,
+                        kind: String? = nil,
+                        isBusinessExpense: Bool? = nil,
+                        taxCategory: String? = nil,
+                        receiptNote: String? = nil,
+                        transferGroupId: UUID? = nil) -> LedgerEntry {
         let entry = LedgerEntry(context: context)
         entry.id = UUID()
         entry.title = title
@@ -880,7 +932,21 @@ class AccountViewModel: ObservableObject {
                 entry.notes = existingNotes.isEmpty ? paycheckRef : "\(existingNotes)\n\(paycheckRef)"
             }
         }
-        
+
+        entry.merchantNameValue = merchantName ?? ""
+        entry.externalIdValue = externalId
+        entry.sourceValue = source ?? "manual"
+        entry.transferGroupIdValue = transferGroupId
+        entry.assignKind(explicit: kind, cardNames: [])
+        if let isBusinessExpense {
+            entry.isBusinessExpenseFlag = isBusinessExpense
+        } else {
+            entry.isBusinessExpenseFlag = account.accountScope == "business"
+        }
+        entry.taxCategoryValue = taxCategory ?? ""
+        entry.receiptNoteValue = receiptNote ?? ""
+        entry.updatedAt = Date()
+
         if save {
             saveContext()
             if selectedAccount == account {
@@ -934,7 +1000,9 @@ class AccountViewModel: ObservableObject {
             isReconciled: isCleared,
             category: LedgerTransfer.category,
             feeAmount: fee,
-            save: false
+            save: false,
+            kind: toIsCreditAccount ? LedgerKind.cardPayment : LedgerKind.transfer,
+            transferGroupId: pairId
         )
         let toEntry = addManualEntry(
             to: toAccount,
@@ -947,7 +1015,9 @@ class AccountViewModel: ObservableObject {
             isReconciled: isCleared,
             category: LedgerTransfer.category,
             feeAmount: nil,
-            save: false
+            save: false,
+            kind: toIsCreditAccount ? LedgerKind.cardPayment : LedgerKind.transfer,
+            transferGroupId: pairId
         )
 
         saveContext()
@@ -978,7 +1048,10 @@ class AccountViewModel: ObservableObject {
                            isReconciled: Bool,
                            notes: String?,
                            category: String? = nil,
-                           feeAmount: Decimal? = nil) {
+                           feeAmount: Decimal? = nil,
+                           isBusinessExpense: Bool? = nil,
+                           taxCategory: String? = nil,
+                           receiptNote: String? = nil) {
         entry.date = date
         entry.title = title
         entry.notes = notes
@@ -1019,9 +1092,24 @@ class AccountViewModel: ObservableObject {
         if let fee = feeAmount {
             entry.feeAmount = NSDecimalNumber(decimal: fee.magnitude)
         }
-        
+        if let isBusinessExpense { entry.isBusinessExpenseFlag = isBusinessExpense }
+        if let taxCategory { entry.taxCategoryValue = taxCategory }
+        if let receiptNote { entry.receiptNoteValue = receiptNote }
+        let preserved: Set<String> = [LedgerKind.cardPayment, LedgerKind.transfer, LedgerKind.refund, LedgerKind.income, LedgerKind.adjustment, LedgerKind.fee]
+        if !preserved.contains(entry.storedKind) {
+            entry.assignKind(explicit: nil, cardNames: [])
+        }
+        entry.updatedAt = Date()
+
         saveContext()
         refreshLedgerEntries()
+    }
+
+    func ledgerEntry(on account: Account, externalId: String) -> LedgerEntry? {
+        let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
+        request.predicate = NSPredicate(format: "account == %@", account)
+        let entries = (try? context.fetch(request)) ?? []
+        return entries.first { $0.externalIdValue == externalId }
     }
     
     /// Entries with the same title and category (`""` matches missing/empty).
@@ -1123,11 +1211,15 @@ class AccountViewModel: ObservableObject {
     }
 
     func deleteLedgerEntry(_ entry: LedgerEntry) {
+        if let id = entry.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
         if let pairId = LedgerTransfer.pairId(from: entry.notes) {
             let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
             request.predicate = NSPredicate(format: "notes CONTAINS %@ AND SELF != %@", LedgerTransfer.searchToken(for: pairId), entry)
             if let counterparts = try? context.fetch(request) {
-                counterparts.forEach { context.delete($0) }
+                counterparts.forEach { counterpart in
+                    if let id = counterpart.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
+                    context.delete(counterpart)
+                }
             }
         }
         context.delete(entry)

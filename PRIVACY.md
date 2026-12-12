@@ -1,13 +1,17 @@
 # Privacy Policy
 
 **Bills & Balance**  
-Last updated: September 6, 2026
+Last updated: December 12, 2026
 
-Bills & Balance is a local-first checkbook and bills app for iPhone and iPad.
+Bills & Balance is a local-first checkbook and bills app for iPhone and iPad. Cloud sync is optional.
 
 ## Your data stays on this device
 
-Accounts, bills, income, and transactions are stored on your device using Core Data. There is no account to create. We do not operate a server that receives your ledger.
+Accounts, bills, income, and transactions are stored on your device using Core Data. You can use the app without an account. We do not sell data.
+
+## Optional cloud account
+
+If you sign in and upload, a copy of your ledger is stored in your Supabase project. Row level security limits that copy to your user. The app uses the anon key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
 
 ## Backup
 

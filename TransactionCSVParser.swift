@@ -31,6 +31,9 @@ struct ParsedStatementTransaction: Identifiable, Equatable {
     var feeUSD: Decimal? = nil
     var btcPrice: Decimal? = nil
     var sourceReference: String? = nil
+    var merchantName: String? = nil
+    var externalId: String? = nil
+    var statementEndingBalance: Decimal? = nil
     var kind: Kind = .generic
     var category: String? = nil
     var notes: String? = nil
@@ -79,6 +82,9 @@ enum TransactionCSVParser {
         let debitIdx = indexOf(headerLower, keys: ["debit", "debits"])
         let creditIdx = indexOf(headerLower, keys: ["credit", "credits"])
         let categoryIdx = indexOf(headerLower, keys: ["category"])
+        let merchantIdx = indexOf(headerLower, keys: ["merchant", "merchant name", "description"])
+        let externalIdx = indexOf(headerLower, keys: ["transaction id", "external id", "reference number", "fitid", "id"])
+        let balanceIdx = indexOf(headerLower, keys: ["balance", "running balance", "statement balance"])
 
         let hasAmount = amountIdx != nil
         let hasDebitCredit = debitIdx != nil && creditIdx != nil
@@ -97,7 +103,10 @@ enum TransactionCSVParser {
                 amountIdx: amountIdx,
                 debitIdx: debitIdx,
                 creditIdx: creditIdx,
-                categoryIdx: categoryIdx
+                categoryIdx: categoryIdx,
+                merchantIdx: merchantIdx,
+                externalIdx: externalIdx,
+                balanceIdx: balanceIdx
             ) else { continue }
             transactions.append(tx)
         }
@@ -164,7 +173,10 @@ enum TransactionCSVParser {
         amountIdx: Int?,
         debitIdx: Int?,
         creditIdx: Int?,
-        categoryIdx: Int?
+        categoryIdx: Int?,
+        merchantIdx: Int?,
+        externalIdx: Int?,
+        balanceIdx: Int?
     ) -> ParsedStatementTransaction? {
         guard fields.count > max(dateIdx, descIdx) else { return nil }
         guard let date = parseDate(fields[dateIdx]) else { return nil }
@@ -202,6 +214,25 @@ enum TransactionCSVParser {
                 category = raw
             }
         }
-        return ParsedStatementTransaction(date: date, title: title, amount: amount, isCredit: isCredit, category: category)
+        let merchant = field(fields, merchantIdx)
+        let external = field(fields, externalIdx)
+        let ending = balanceIdx.flatMap { index in fields.count > index ? parseAmount(fields[index]) : nil }
+        return ParsedStatementTransaction(
+            date: date,
+            title: title,
+            amount: amount,
+            isCredit: isCredit,
+            sourceReference: external,
+            merchantName: merchant,
+            externalId: external,
+            category: category,
+            statementEndingBalance: ending
+        )
+    }
+
+    private static func field(_ fields: [String], _ index: Int?) -> String? {
+        guard let index, fields.count > index else { return nil }
+        let raw = fields[index].trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? nil : raw
     }
 }
