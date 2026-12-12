@@ -8,7 +8,10 @@ struct PrivacyPolicyView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     policySection("Your data stays on this device") {
-                        "Bills & Balance is a local-first checkbook. Accounts, bills, income, and transactions are stored on your iPhone or iPad using Core Data. There is no account to create, and we do not operate a server that receives your ledger."
+                        "Bills & Balance is a local-first checkbook. Accounts, bills, income, and transactions are stored on your iPhone or iPad using Core Data. You can use the app without an account."
+                    }
+                    policySection("Optional cloud account") {
+                        AppLegal.cloudSyncSummary + " We do not sell data. CoinGecko price requests stay identity-free."
                     }
                     policySection("Backup") {
                         "Export Backup writes a file you choose to save in Files, iCloud Drive, or another app. The file includes accounts, transactions, bills, and income. Nothing is uploaded unless you share that file."
@@ -23,12 +26,12 @@ struct PrivacyPolicyView: View {
                         "If you add a digital wallet set to Bitcoin, the app may fetch public market prices from CoinGecko. That request does not include your balances, bills, or identity. Bitcoin features stay hidden until you opt in."
                     }
                     policySection("What we do not collect") {
-                        "We do not collect contact info, financial info, location, or analytics for our own servers. We do not sell data. We do not use tracking."
+                        "Signed out, we do not collect contact info, financial info, location, or analytics. We do not sell data. We do not use tracking. Email and financial info are sent only when you turn on cloud sync."
                     }
                     policySection("Contact") {
                         "Questions: open a support issue from Manage Accounts."
                     }
-                    Text("Last updated September 6, 2026")
+                    Text("Last updated December 12, 2026")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

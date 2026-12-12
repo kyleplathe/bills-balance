@@ -393,6 +393,7 @@ class BillViewModel: ObservableObject {
             // If temporary ID, just delete directly
             notificationManager.cancelNotification(for: bill)
             accountViewModel?.removeLedgerEntries(for: bill)
+            if let id = bill.id { CloudDeletionQueue.record(entity: "bill", id: id) }
             context.delete(bill)
             saveContext()
             return
@@ -407,6 +408,7 @@ class BillViewModel: ObservableObject {
         notificationManager.cancelNotification(for: billToDelete)
         accountViewModel?.removeLedgerEntries(for: billToDelete)
         let deletedBillID = billToDelete.id
+        if let deletedBillID { CloudDeletionQueue.record(entity: "bill", id: deletedBillID) }
         context.delete(billToDelete)
         saveContext()
         if let deletedBillID {

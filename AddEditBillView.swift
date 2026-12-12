@@ -206,19 +206,9 @@ struct AddEditBillView: View {
                 }
             }
             .sheet(isPresented: $showingAccountEditor) {
-                AccountEditorSheet(account: nil) { name, type, startingBalance, isHidden, currency, btcDisplayFormat, feePercentage, startingBalanceUSD, startingBalanceBTCPrice, reserveBalance in
-                    accountViewModel.addAccount(name: name,
-                                                type: type,
-                                                startingBalance: startingBalance,
-                                                isHidden: isHidden,
-                                                currency: currency,
-                                                btcDisplayFormat: btcDisplayFormat,
-                                                feePercentage: feePercentage,
-                                                startingBalanceUSD: startingBalanceUSD,
-                                                startingBalanceBTCPrice: startingBalanceBTCPrice,
-                                                reserveBalance: reserveBalance)
-                    accountViewModel.fetchAccounts()
-                    if let created = accountViewModel.accounts.first(where: { $0.name == name }), let id = created.id {
+                AccountEditorSheet(account: nil) { result in
+                    accountViewModel.saveAccount(result, existing: nil)
+                    if let created = accountViewModel.accounts.first(where: { $0.name == result.name }), let id = created.id {
                         paymentMethod = .debtAccount(id)
                         paymentMethodBeforeAdd = paymentMethod
                     }

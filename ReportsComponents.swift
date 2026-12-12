@@ -1569,3 +1569,120 @@ struct CategorizeImportsView: View {
     }
 }
 
+struct LedgerScopeChip: View {
+    @Binding var scope: LedgerScope
+
+    var body: some View {
+        Picker("Books", selection: $scope) {
+            ForEach(LedgerScope.allCases) { item in
+                Text(item.title).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel("Personal or business")
+    }
+}
+
+struct CreditCardMonthCards: View {
+    let reports: [CardMonthReport]
+    let onTransaction: (LedgerEntry) -> Void
+    @State private var groupByMerchant: Set<NSManagedObjectID> = []
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        ForEach(reports) { report in
+            VStack(alignment: .leading, spacing: 10) {
+                Text(report.title)
+                    .font(.headline)
+                Button {
+                    toggle("\(report.id)-spend")
+                } label: {
+                    labeled("Spending", amount: report.spent)
+                }
+                .buttonStyle(.plain)
+                if expanded.contains("\(report.id)-spend") {
+                    Picker("Group", selection: merchantBinding(report.id)) {
+                        Text("Category").tag(false)
+                        Text("Merchant").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    let groups = groupByMerchant.contains(report.id) ? report.byMerchant : report.byCategory
+                    ForEach(groups, id: \.name) { group in
+                        HStack {
+                            Text(group.name)
+                            Spacer()
+                            Text(group.amount.formatted(.currency(code: "USD")))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.subheadline)
+                    }
+                    ForEach(report.purchases) { line in
+                        Button {
+                            onTransaction(line.entry)
+                        } label: {
+                            HStack {
+                                Text(line.title)
+                                Spacer()
+                                Text(line.amount.formatted(.currency(code: "USD")))
+                            }
+                            .font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Button {
+                    toggle("\(report.id)-pay")
+                } label: {
+                    labeled("Payments", amount: report.paid)
+                }
+                .buttonStyle(.plain)
+                if expanded.contains("\(report.id)-pay") {
+                    ForEach(report.payments) { line in
+                        Button {
+                            onTransaction(line.entry)
+                        } label: {
+                            HStack {
+                                Text(line.title)
+                                Spacer()
+                                Text(line.amount.formatted(.currency(code: "USD")))
+                            }
+                            .font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Text(report.netLabel)
+                    .font(.subheadline.weight(.semibold))
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color(.systemBackground))
+            )
+        }
+    }
+
+    private func labeled(_ title: String, amount: Decimal) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(amount.formatted(.currency(code: "USD")))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func toggle(_ id: String) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+    }
+
+    private func merchantBinding(_ id: NSManagedObjectID) -> Binding<Bool> {
+        Binding(
+            get: { groupByMerchant.contains(id) },
+            set: { isMerchant in
+                if isMerchant { groupByMerchant.insert(id) } else { groupByMerchant.remove(id) }
+            }
+        )
+    }
+}
+

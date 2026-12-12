@@ -23,22 +23,17 @@ final class AppBootstrap: ObservableObject {
         let accountVM = AccountViewModel(context: context)
         let paycheckVM = PaycheckViewModel(context: context, accountViewModel: accountVM)
 
-        let billRepository: BillRepository?
-        do {
-            let supabaseManager = try SupabaseManager()
-            billRepository = SupabaseBillRepository(supabaseManager: supabaseManager)
-        } catch {
-            billRepository = nil
-            #if DEBUG
-            print("Supabase disabled: \(error.localizedDescription)")
-            #endif
-        }
+        LedgerLocalMigration.bootstrap(
+            context: context,
+            cardNames: creditCardManager.cards,
+            customCategories: categoryManager.customCategories
+        )
 
         let billVM = BillViewModel(
             context: context,
             notificationManager: notificationManager,
             accountViewModel: accountVM,
-            billRepository: billRepository
+            billRepository: nil
         )
 
         accountViewModel = accountVM

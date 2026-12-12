@@ -1014,6 +1014,43 @@ final class ActivityLedgerRulesTests: XCTestCase {
             category: "Transfer"
         ))
     }
+
+    func testCardPurchasePlusPaymentCountsOnce() {
+        let purchase = LedgerKind.spendingContribution(kind: LedgerKind.spend, amount: 100)
+        let payment = LedgerKind.spendingContribution(kind: LedgerKind.cardPayment, amount: 100)
+        XCTAssertEqual(purchase + payment + payment, 100)
+    }
+
+    func testPaymentGapLabel() {
+        XCTAssertEqual(
+            LedgerKind.cardNetLabel(spent: 100, paid: 40),
+            "Spent $100.00 vs. Paid $40.00 → +$60.00 added"
+        )
+        XCTAssertEqual(
+            LedgerKind.cardNetLabel(spent: 40, paid: 100),
+            "Spent $40.00 vs. Paid $100.00 → -$60.00 paid down"
+        )
+    }
+
+    func testTransferPairIsZeroSpending() {
+        let pair = LedgerKind.spendingContribution(kind: LedgerKind.transfer, amount: 25)
+            + LedgerKind.spendingContribution(kind: LedgerKind.transfer, amount: 25)
+        XCTAssertEqual(pair, 0)
+    }
+
+    func testRefundNetsAgainstSpending() {
+        let net = LedgerKind.spendingContribution(kind: LedgerKind.spend, amount: 100)
+            + LedgerKind.spendingContribution(kind: LedgerKind.refund, amount: 20)
+        XCTAssertEqual(net, 80)
+    }
+
+    func testScopeFilterAndMealDeduction() {
+        XCTAssertTrue(LedgerScope.business.matches("business"))
+        XCTAssertFalse(LedgerScope.business.matches("personal"))
+        XCTAssertTrue(LedgerScope.personal.matches("personal"))
+        XCTAssertEqual(ScheduleC.deductible(category: "Meals (50%)", gross: 15), Decimal(string: "7.5"))
+        XCTAssertEqual(ScheduleC.deductible(category: "Software & Subscriptions", gross: 30), 30)
+    }
 }
 
 final class CategoryPayeeGroupingTests: XCTestCase {

@@ -138,20 +138,8 @@ struct BalanceView: View {
                 .environmentObject(cardManager)
         }
         .sheet(isPresented: $showingAddAccount) {
-            AccountEditorSheet(account: nil) { name, type, startingBalance, isHidden, currency, btcDisplayFormat, feePercentage, startingBalanceUSD, startingBalanceBTCPrice, reserveBalance in
-                _ = accountViewModel.addAccount(name: name,
-                                            type: type,
-                                            startingBalance: startingBalance,
-                                            isHidden: isHidden,
-                                            currency: currency,
-                                            btcDisplayFormat: btcDisplayFormat,
-                                            feePercentage: feePercentage,
-                                            startingBalanceUSD: startingBalanceUSD,
-                                            startingBalanceBTCPrice: startingBalanceBTCPrice,
-                                            reserveBalance: reserveBalance)
-                // Ensure view refreshes - fetchAccounts is already called in addAccount
-                // but we'll refresh again to be sure
-                accountViewModel.fetchAccounts()
+            AccountEditorSheet(account: nil) { result in
+                accountViewModel.saveAccount(result, existing: nil)
             }
             .environmentObject(bitcoinPriceService)
         }
@@ -288,6 +276,20 @@ struct BalanceView: View {
     // MARK: - Summary Chip Cards
     
     private var summaryChipCards: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LedgerScopeChip(scope: scopeBinding)
+            summaryGrid
+        }
+    }
+
+    private var scopeBinding: Binding<LedgerScope> {
+        Binding(
+            get: { reportsViewModel.ledgerScope },
+            set: { reportsViewModel.setLedgerScope($0) }
+        )
+    }
+
+    private var summaryGrid: some View {
         Grid(horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow(alignment: .top) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -452,8 +454,9 @@ struct BalanceView: View {
         let filtered = showInactiveAccounts
             ? accountViewModel.accounts
             : accountViewModel.accounts.filter { !$0.isHiddenFlag }
+        let scoped = filtered.filter { reportsViewModel.ledgerScope.matches($0.accountScope) }
         
-        return filtered.sorted { account1, account2 in
+        return scoped.sorted { account1, account2 in
             if account1.order != account2.order {
                 return account1.order < account2.order
             }
@@ -539,7 +542,13 @@ struct BalanceView: View {
     }
     
     private var totalBalance: Decimal {
-        accountViewModel.totalAvailableBalance(bitcoinPriceService: bitcoinPriceService)
+        accountViewModel.accounts.filter { !$0.isHiddenFlag && reportsViewModel.ledgerScope.matches($0.accountScope) }.reduce(Decimal.zero) { partial, account in
+            let balance = accountViewModel.totalBalance(for: account)
+            let usd = account.currencyCode == "BTC"
+                ? bitcoinPriceService.convertBTCToUSD(balance)
+                : balance
+            return partial + usd
+        }
     }
     
     private var activityPeriod: ReportsViewModel.WalletPeriod {
@@ -550,6 +559,7 @@ struct BalanceView: View {
         accountViewModel.recentTransactions(limit: 20, daysBack: 30)
             .filter { entry in
                 guard let account = entry.account else { return false }
+                guard reportsViewModel.ledgerScope.matches(account.accountScope) else { return false }
                 return showInactiveAccounts || !account.isHiddenFlag
             }
     }

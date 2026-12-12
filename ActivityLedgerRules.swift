@@ -90,18 +90,17 @@ enum ActivityLedgerRules {
         return false
     }
 
-    /// Include in income/expense totals. Credit-account purchases count; card payments and in-app transfers do not.
-    static func includeInTotals(accountType: String?, isCredit: Bool, title: String, cardNames: [String], category: String? = nil) -> Bool {
-        if LedgerTransfer.isTransfer(category: category, title: title) {
-            return false
-        }
-        if isCreditAccount(accountType) {
-            return !isCredit
-        }
-        if !isCredit && isCardPaymentTitle(title, cardNames: cardNames, isCreditEntry: false) {
-            return false
-        }
-        return true
+    /// True when the suggested kind belongs in spending (purchases, fees, and refunds that net).
+    static func includeInTotals(accountType: String?, isCredit: Bool, title: String, cardNames: [String], category: String? = nil, notes: String? = nil) -> Bool {
+        let kind = LedgerKind.suggestedKind(
+            accountType: accountType,
+            isCredit: isCredit,
+            title: title,
+            category: category,
+            notes: notes,
+            cardNames: cardNames
+        )
+        return LedgerKind.countsAsSpending(kind)
     }
 }
 

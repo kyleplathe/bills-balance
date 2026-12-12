@@ -9,3 +9,7 @@ build/
 .env
 *.p8
 *.mobileprovision
+Config/Supabase.xcconfig
+mcp/node_modules
+mcp/.dev.vars
+mcp/.wrangler

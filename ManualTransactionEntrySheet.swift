@@ -32,6 +32,9 @@ struct TransactionEditorSheet: View {
     @State private var notes: String
     @State private var date: Date
     @State private var isCleared: Bool
+    @State private var isBusinessExpense: Bool
+    @State private var taxCategory: String
+    @State private var receiptNote: String
     @State private var showBulkCategoryAlert = false
     @State private var bulkCategoryCount = 0
     @State private var bulkMatchingCategory = ""
@@ -55,6 +58,9 @@ struct TransactionEditorSheet: View {
         _notes = State(initialValue: "")
         _date = State(initialValue: Date())
         _isCleared = State(initialValue: false)
+        _isBusinessExpense = State(initialValue: account.accountScope == "business")
+        _taxCategory = State(initialValue: "")
+        _receiptNote = State(initialValue: "")
     }
 
     init(entry: LedgerEntry) {
@@ -63,6 +69,9 @@ struct TransactionEditorSheet: View {
         _title = State(initialValue: entry.title ?? "")
         _isCredit = State(initialValue: entry.isCredit)
         _isCleared = State(initialValue: entry.isReconciledFlag)
+        _isBusinessExpense = State(initialValue: entry.isBusinessExpenseFlag)
+        _taxCategory = State(initialValue: entry.taxCategoryValue)
+        _receiptNote = State(initialValue: entry.receiptNoteValue)
         _notes = State(initialValue: entry.notes ?? "")
         _category = State(initialValue: entry.category ?? "")
         _date = State(initialValue: entry.date ?? Date())
@@ -257,6 +266,14 @@ struct TransactionEditorSheet: View {
 
                 Section {
                     Toggle("Cleared", isOn: $isCleared)
+                    Toggle("Business expense", isOn: $isBusinessExpense)
+                    Picker("Tax category", selection: $taxCategory) {
+                        Text("None").tag("")
+                        ForEach(ScheduleC.categories, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    TextField("Receipt note", text: $receiptNote)
                     NotesField(text: $notes)
                 }
 
@@ -463,7 +480,10 @@ struct TransactionEditorSheet: View {
                 isReconciled: isCleared,
                 category: category,
                 feeAmount: fee > 0 ? fee : nil,
-                isCreditOverride: isCredit
+                isCreditOverride: isCredit,
+                isBusinessExpense: isBusinessExpense,
+                taxCategory: taxCategory.isEmpty ? nil : taxCategory,
+                receiptNote: receiptNote.isEmpty ? nil : receiptNote
             )
         } else {
             accountViewModel.addManualEntry(
@@ -477,7 +497,10 @@ struct TransactionEditorSheet: View {
                 isReconciled: isCleared,
                 category: category,
                 feeAmount: fee > 0 ? fee : nil,
-                isCreditOverride: isCredit
+                isCreditOverride: isCredit,
+                isBusinessExpense: isBusinessExpense,
+                taxCategory: taxCategory.isEmpty ? nil : taxCategory,
+                receiptNote: receiptNote.isEmpty ? nil : receiptNote
             )
         }
         accountViewModel.saveContext()
@@ -513,7 +536,10 @@ struct TransactionEditorSheet: View {
             isReconciled: isCleared,
             notes: composedNotes(salesTax: salesTax),
             category: category,
-            feeAmount: fee > 0 ? fee : nil
+            feeAmount: fee > 0 ? fee : nil,
+            isBusinessExpense: isBusinessExpense,
+            taxCategory: taxCategory.isEmpty ? nil : taxCategory,
+            receiptNote: receiptNote.isEmpty ? nil : receiptNote
         )
 
         ImportTitleRewriteStore.learn(

@@ -16,7 +16,7 @@ struct StatementImportSheet: View {
     let fileName: String
     let transactions: [ParsedStatementTransaction]
     var initialAccount: Account? = nil
-    let onImport: (Account, [ParsedStatementTransaction], Bool) -> Void
+    let onImport: (Account, [ParsedStatementTransaction], Bool, Decimal?) -> Void
 
     private var isStrikeImport: Bool {
         transactions.contains { $0.kind != .generic }
@@ -35,6 +35,7 @@ struct StatementImportSheet: View {
     @State private var isImporting = false
     @State private var showNoAccountAlert = false
     @State private var keepCurrentBalance = true
+    @State private var statementEndingBalance = ""
     @State private var categoryOverrides: [UUID: String] = [:]
     @State private var editingCategoryTxId: UUID?
     @State private var workingTransactions: [ParsedStatementTransaction] = []
@@ -125,6 +126,8 @@ struct StatementImportSheet: View {
                         .pickerStyle(.menu)
                     }
                     Toggle("Keep current balance", isOn: $keepCurrentBalance)
+                    TextField("Statement ending balance", text: $statementEndingBalance)
+                        .keyboardType(.decimalPad)
                 } header: {
                     Text("Import into")
                 } footer: {
@@ -696,7 +699,10 @@ struct StatementImportSheet: View {
         }
 
         isImporting = true
-        onImport(account, toImport, keepCurrentBalance)
+        let ending = statementEndingBalance.trimmingCharacters(in: .whitespaces).isEmpty
+            ? transactions.compactMap(\.statementEndingBalance).last
+            : MoneyFormatting.parse(statementEndingBalance, kind: .usd)
+        onImport(account, toImport, keepCurrentBalance, ending)
         isImporting = false
         dismiss()
     }
@@ -761,7 +767,9 @@ struct StatementImportResult {
     var importedCount: Int
     var matchedCount: Int
     var skippedCount: Int
+    var updatedCount: Int = 0
     var keptBalance: Bool
+    var reconciliationDelta: Decimal?
 }
 
 @MainActor
@@ -783,11 +791,14 @@ enum StatementImportRunner {
         transactions: [ParsedStatementTransaction],
         keepCurrentBalance: Bool,
         accountViewModel: AccountViewModel,
-        billViewModel: BillViewModel
+        billViewModel: BillViewModel,
+        statementEndingBalance: Decimal? = nil,
+        fileName: String = ""
     ) -> StatementImportResult {
         var importedCount = 0
         var matchedCount = 0
         var skippedCount = 0
+        var updatedCount = 0
         var importedForBalance: [ParsedStatementTransaction] = []
         let isBTC = account.currencyCode == "BTC"
         let existing = accountViewModel.existingImportEntries(for: account)
@@ -795,6 +806,14 @@ enum StatementImportRunner {
         var batchFingerprints: [StatementImportMatching.ExistingEntry] = []
 
         for tx in transactions {
+            let external = tx.externalId ?? tx.sourceReference
+            if let external, !external.isEmpty, let existingEntry = accountViewModel.ledgerEntry(on: account, externalId: external) {
+                existingEntry.title = tx.title
+                existingEntry.merchantNameValue = tx.merchantName ?? existingEntry.merchantNameValue
+                existingEntry.updatedAt = Date()
+                updatedCount += 1
+                continue
+            }
             if let idx = StatementImportMatching.matchingIndex(for: tx, in: existing, used: usedExisting) {
                 usedExisting.insert(idx)
                 skippedCount += 1
@@ -870,7 +889,10 @@ enum StatementImportRunner {
                 category: (category?.isEmpty == false) ? category : nil,
                 feeAmount: tx.feeUSD,
                 isCreditOverride: isCredit,
-                save: false
+                save: false,
+                merchantName: tx.merchantName,
+                externalId: external,
+                source: isBTC ? "strike" : "csv"
             )
             if let uri = tx.transferCounterpartURI, !uri.isEmpty {
                 accountViewModel.pairImportedTransfer(created, counterpartURI: uri)
@@ -892,6 +914,20 @@ enum StatementImportRunner {
             )
         }
 
+        var reconciliationDelta: Decimal?
+        if let statementEndingBalance, let context = account.managedObjectContext {
+            let batch = NSEntityDescription.insertNewObject(forEntityName: "ImportBatch", into: context)
+            batch.setValue(UUID(), forKey: "id")
+            batch.setValue(isBTC ? "strike" : "csv", forKey: "source")
+            batch.setValue(fileName, forKey: "fileName")
+            batch.setValue(NSDecimalNumber(decimal: statementEndingBalance), forKey: "statementEndingBalance")
+            batch.setValue(account, forKey: "account")
+            batch.setValue(Date(), forKey: "createdAt")
+            batch.setValue(Date(), forKey: "updatedAt")
+            let cleared = accountViewModel.clearedBalance(for: account)
+            reconciliationDelta = cleared - statementEndingBalance
+        }
+
         accountViewModel.saveContext()
         accountViewModel.refreshLedgerEntries()
         billViewModel.fetchBills(skipAutoPay: true)
@@ -900,7 +936,9 @@ enum StatementImportRunner {
             importedCount: importedCount,
             matchedCount: matchedCount,
             skippedCount: skippedCount,
-            keptBalance: keepCurrentBalance
+            updatedCount: updatedCount,
+            keptBalance: keepCurrentBalance,
+            reconciliationDelta: reconciliationDelta
         )
     }
 

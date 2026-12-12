@@ -12,7 +12,7 @@ struct AccountEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let account: Account?
-    let onSave: (String, String, Decimal, Bool, String, String, Decimal, Decimal?, Decimal?, Decimal) -> Void
+    let onSave: (AccountEditorResult) -> Void
 
     @State private var name: String
     @State private var type: String
@@ -22,6 +22,13 @@ struct AccountEditorSheet: View {
     @State private var btcDisplayFormat: String
     @State private var feePercentage: String
     @State private var reserveBalance: String
+    @State private var scope: String
+    @State private var institution: String
+    @State private var last4: String
+    @State private var creditLimit: String
+    @State private var statementDay: String
+    @State private var paymentDueDay: String
+    @State private var aliasesText: String
     @State private var balanceInputFormat: String = "sats"
     @FocusState private var isBalanceFocused: Bool
 
@@ -83,7 +90,7 @@ struct AccountEditorSheet: View {
         return nil
     }
 
-    init(account: Account?, onSave: @escaping (String, String, Decimal, Bool, String, String, Decimal, Decimal?, Decimal?, Decimal) -> Void) {
+    init(account: Account?, onSave: @escaping (AccountEditorResult) -> Void) {
         self.account = account
         self.onSave = onSave
 
@@ -100,6 +107,13 @@ struct AccountEditorSheet: View {
             _feePercentage = State(initialValue: fee == 0 ? "" : MoneyFormatting.format(fee, kind: .percent))
             let reserve = account.reserveBalanceDecimal
             _reserveBalance = State(initialValue: reserve == 0 ? "" : MoneyFormatting.format(reserve, kind: .usd))
+            _scope = State(initialValue: account.accountScope)
+            _institution = State(initialValue: account.institutionValue)
+            _last4 = State(initialValue: account.last4Value)
+            _creditLimit = State(initialValue: account.creditLimitDecimal.map { MoneyFormatting.format($0, kind: .usd) } ?? "")
+            _statementDay = State(initialValue: account.statementDayValue.map(String.init) ?? "")
+            _paymentDueDay = State(initialValue: account.paymentDueDayValue.map(String.init) ?? "")
+            _aliasesText = State(initialValue: account.aliases.joined(separator: ", "))
 
             if let balance = account.startingBalance, balance.decimalValue != 0 {
                 let value = balance.decimalValue
@@ -121,6 +135,13 @@ struct AccountEditorSheet: View {
             _feePercentage = State(initialValue: "")
             _reserveBalance = State(initialValue: "")
             _balanceInputFormat = State(initialValue: "sats")
+            _scope = State(initialValue: "personal")
+            _institution = State(initialValue: "")
+            _last4 = State(initialValue: "")
+            _creditLimit = State(initialValue: "")
+            _statementDay = State(initialValue: "")
+            _paymentDueDay = State(initialValue: "")
+            _aliasesText = State(initialValue: "")
         }
     }
 
@@ -135,6 +156,31 @@ struct AccountEditorSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    Picker("Books", selection: $scope) {
+                        Text("Personal").tag("personal")
+                        Text("Business").tag("business")
+                    }
+                    TextField("Institution", text: $institution)
+                    TextField("Last 4", text: $last4)
+                        .keyboardType(.numberPad)
+                    if let limit = MoneyFormatting.parse(creditLimit, kind: .usd), creditLimit.isEmpty == false {
+                        Text("Limit \(MoneyFormatting.format(limit, kind: .usd))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    MoneyTextField(
+                        text: $creditLimit,
+                        kind: .usd,
+                        placeholder: "Credit limit",
+                        accessibilityLabel: "Credit limit"
+                    )
+                    if type.lowercased() == "credit" {
+                        TextField("Statement day", text: $statementDay)
+                            .keyboardType(.numberPad)
+                        TextField("Payment due day", text: $paymentDueDay)
+                            .keyboardType(.numberPad)
+                        TextField("Aliases, separated by commas", text: $aliasesText)
+                    }
 
                     if type.lowercased() == "digital wallet" {
                         Picker("Currency", selection: $currency) {
@@ -283,7 +329,26 @@ struct AccountEditorSheet: View {
             balanceDecimal = MoneyFormatting.btc(fromSats: balanceDecimal)
         }
         let feeDecimal = parsedFee ?? 0
-        onSave(trimmedName, type, balanceDecimal, isHidden, currency, btcDisplayFormat, feeDecimal, nil, nil, parsedReserve ?? 0)
+        let aliases = aliasesText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        onSave(AccountEditorResult(
+            name: trimmedName,
+            type: type,
+            startingBalance: balanceDecimal,
+            isHidden: isHidden,
+            currency: currency,
+            btcDisplayFormat: btcDisplayFormat,
+            feePercentage: feeDecimal,
+            startingBalanceUSD: nil,
+            startingBalanceBTCPrice: nil,
+            reserve: parsedReserve ?? 0,
+            scope: scope,
+            institution: institution.trimmingCharacters(in: .whitespaces),
+            last4: String(last4.filter(\.isNumber).suffix(4)),
+            creditLimit: creditLimit.trimmingCharacters(in: .whitespaces).isEmpty ? nil : MoneyFormatting.parse(creditLimit, kind: .usd),
+            statementDay: Int(statementDay),
+            paymentDueDay: Int(paymentDueDay),
+            aliases: aliases
+        ))
         dismiss()
     }
 }

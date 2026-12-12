@@ -76,6 +76,7 @@ class PaycheckViewModel: ObservableObject {
     }
     
     func deletePaycheck(_ paycheck: Paycheck) {
+        if let id = paycheck.id { CloudDeletionQueue.record(entity: "paycheck", id: id) }
         context.delete(paycheck)
         saveContext()
     }
