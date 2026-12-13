@@ -433,7 +433,14 @@ final class CloudSyncService: ObservableObject {
         guard let url = SupabaseConfig.url, let key = SupabaseConfig.anonKey else {
             throw CloudSyncError.notConfigured
         }
-        return SupabaseClient(supabaseURL: url, supabaseKey: key)
+        return SupabaseClient(
+            supabaseURL: url,
+            supabaseKey: key,
+            options: SupabaseClientOptions(
+                // Emit the stored session immediately. An expired token is refreshed in the background.
+                auth: .init(emitLocalSessionAsInitialSession: true)
+            )
+        )
     }
 
     private func requireClient() throws -> SupabaseClient {
