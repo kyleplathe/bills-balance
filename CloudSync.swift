@@ -39,6 +39,227 @@ enum CloudDeletionQueue {
     }
 }
 
+extension Notification.Name {
+    /// Posted on the main actor after a pull writes remote rows into Core Data.
+    static let cloudSyncDidApplyRemoteChanges = Notification.Name("cloudSyncDidApplyRemoteChanges")
+}
+
+/// Decides whether an automatic sync should start. Manual sync and pull-to-refresh do not use this.
+enum CloudSyncScheduling {
+    static let automaticCooldown: TimeInterval = 30
+    static let saveDebounce: TimeInterval = 2
+
+    static func shouldRunAutomatic(
+        isWorking: Bool,
+        isSignedIn: Bool,
+        didUpload: Bool,
+        lastStarted: Date?,
+        now: Date,
+        cooldown: TimeInterval = automaticCooldown
+    ) -> Bool {
+        guard isSignedIn, didUpload, !isWorking else { return false }
+        if let lastStarted, now.timeIntervalSince(lastStarted) < cooldown { return false }
+        return true
+    }
+
+    /// Remote pulls save Core Data too. Those saves must not schedule another sync.
+    static func shouldScheduleSaveSync(applyingRemoteChanges: Bool, isSignedIn: Bool, didUpload: Bool) -> Bool {
+        !applyingRemoteChanges && isSignedIn && didUpload
+    }
+}
+
+/// Server timestamps and the local cursors that make the next sync a delta.
+enum CloudSyncWatermark {
+    /// Re-read this much history so a row committed during the previous request is not missed.
+    static let overlap: TimeInterval = 120
+
+    static func pullSince(stored: Date?) -> Date? {
+        stored?.addingTimeInterval(-overlap)
+    }
+
+    static func advance(stored: Date?, rows: [[String: Any]], key: String) -> Date? {
+        let newest = rows.compactMap { CloudSyncDates.parse($0[key]) }.max()
+        switch (stored, newest) {
+        case let (old?, new?): return max(old, new)
+        case let (nil, new?): return new
+        case let (old?, nil): return old
+        case (nil, nil): return nil
+        }
+    }
+
+    /// `nil` watermark means a full push (first sync, or after sign-out cleared the cursor).
+    static func needsPush(updatedAt: Date?, createdAt: Date?, since watermark: Date?) -> Bool {
+        guard let watermark else { return true }
+        let cutoff = watermark.addingTimeInterval(-overlap)
+        guard let stamp = updatedAt ?? createdAt else { return true }
+        return stamp >= cutoff
+    }
+}
+
+/// Conflict rule for one remote row. New inserts always accept the server payload,
+/// even when Core Data has already stamped `updatedAt` to "now".
+enum CloudSyncMerge {
+    static func shouldApplyRemote(
+        isNew: Bool,
+        isUnappliedShell: Bool,
+        localUpdated: Date?,
+        remoteUpdated: Date?
+    ) -> Bool {
+        if isNew || isUnappliedShell { return true }
+        let local = localUpdated ?? .distantPast
+        let remote = remoteUpdated ?? .distantPast
+        return local <= remote
+    }
+}
+
+enum CloudSyncDates {
+    static func parse(_ value: Any?) -> Date? {
+        guard let raw = value as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if isDateOnly(trimmed) {
+            return parseDay(trimmed)
+        }
+        return parseTimestamp(trimmed)
+    }
+
+    /// UTC timestamp safe to drop into a PostgREST query (`Z`, no `+` offset).
+    static func format(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        var text = formatter.string(from: date)
+        if text.hasSuffix("+00:00") {
+            text = String(text.dropLast(6)) + "Z"
+        }
+        return text
+    }
+
+    private static func isDateOnly(_ raw: String) -> Bool {
+        raw.count == 10 && !raw.contains("T") && !raw.contains(" ") && !raw.contains(":")
+    }
+
+    private static func parseDay(_ raw: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: raw)
+    }
+
+    /// Accepts Supabase `timestamptz` values, including microseconds (`2026-12-13T00:31:27.896532+00:00`)
+    /// and the space-separated form Postgres sometimes returns.
+    private static func parseTimestamp(_ raw: String) -> Date? {
+        var text = raw.replacingOccurrences(of: " ", with: "T")
+        let timeZone: TimeZone
+        if text.hasSuffix("Z") {
+            text.removeLast()
+            timeZone = TimeZone(secondsFromGMT: 0)!
+        } else if let parsed = consumeTimeZone(from: &text) {
+            timeZone = parsed
+        } else {
+            timeZone = TimeZone(secondsFromGMT: 0)!
+        }
+
+        var fraction = 0.0
+        if let dot = text.firstIndex(of: ".") {
+            let digits = text[text.index(after: dot)...].prefix { $0.isNumber }
+            if !digits.isEmpty, let value = Double("0." + digits) {
+                fraction = value
+            }
+            text = String(text[..<dot])
+        }
+
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        guard let base = formatter.date(from: text) else { return nil }
+        return base.addingTimeInterval(fraction)
+    }
+
+    private static func consumeTimeZone(from text: inout String) -> TimeZone? {
+        guard let match = text.range(of: #"([+-])(\d{2})(?::?(\d{2}))?$"#, options: .regularExpression) else {
+            return nil
+        }
+        let raw = String(text[match])
+        text.removeSubrange(match)
+        let sign: Int = raw.first == "-" ? -1 : 1
+        let digits = raw.dropFirst().replacingOccurrences(of: ":", with: "")
+        guard digits.count == 2 || digits.count == 4 else { return nil }
+        let hours = Int(digits.prefix(2)) ?? 0
+        let minutes = digits.count == 4 ? (Int(digits.suffix(2)) ?? 0) : 0
+        return TimeZone(secondsFromGMT: sign * (hours * 3600 + minutes * 60))
+    }
+}
+
+/// PostgREST paths. Pages are keyed by `id` so a 1,000-row cap cannot drop the newest `updated_at`s,
+/// and so timestamps (which contain `.`) never have to be embedded in an `or=()` filter.
+enum CloudSyncQuery {
+    static let pageSize = 1000
+
+    static func pullPath(table: String, since: Date?, afterID: String?) -> String {
+        var items = [
+            "select=*",
+            "order=id.asc",
+            "limit=\(pageSize)"
+        ]
+        if let since {
+            items.append("updated_at=gte.\(encodeQueryValue(CloudSyncDates.format(since)))")
+        }
+        if let afterID {
+            items.append("id=gt.\(encodeQueryValue(afterID))")
+        }
+        return "\(table)?\(items.joined(separator: "&"))"
+    }
+
+    static func deletionsPath(since: Date?, afterID: String?) -> String {
+        var items = [
+            "select=id,entity,deleted_at",
+            "order=id.asc",
+            "limit=\(pageSize)"
+        ]
+        if let since {
+            items.append("deleted_at=gte.\(encodeQueryValue(CloudSyncDates.format(since)))")
+        }
+        if let afterID {
+            items.append("id=gt.\(encodeQueryValue(afterID))")
+        }
+        return "deletions?\(items.joined(separator: "&"))"
+    }
+
+    static func idString(_ value: Any?) -> String? {
+        if let value = value as? UUID { return value.uuidString.lowercased() }
+        if let value = value as? String {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed.lowercased()
+        }
+        return nil
+    }
+
+    /// The id cursor for the next page, or nil when this page is the last one.
+    static func nextPageID(after current: String?, page: [[String: Any]], pageSize: Int = CloudSyncQuery.pageSize) -> String? {
+        guard page.count >= pageSize, let id = page.last.flatMap({ idString($0["id"]) }), id != current else {
+            return nil
+        }
+        return id
+    }
+
+    /// `+` in an offset would be read as a space. Query syntax characters stay unencoded.
+    static func encodeQueryValue(_ value: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&?#=")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+}
+
+/// Depth is touched on the context's thread inside `save()`, which posts synchronously when the observer queue is nil.
+private final class RemoteSaveGate: @unchecked Sendable {
+    var depth = 0
+}
+
 @MainActor
 final class CloudSyncService: ObservableObject {
     static let shared = CloudSyncService()
@@ -52,7 +273,22 @@ final class CloudSyncService: ObservableObject {
 
     private let didUploadKey = "cloud.didUpload"
     private let lastSyncKey = "cloud.lastSync"
+    private let deletionWatermarkKey = "cloud.deletionWatermark"
+    private let pushWatermarkKey = "cloud.pushWatermark"
     private var client: SupabaseClient?
+    private var activeSync: Task<Void, Error>?
+    private var needsFollowUp = false
+    private var lastSyncStarted: Date?
+    private var debouncedSaveTask: Task<Void, Never>?
+    private var saveObserver: NSObjectProtocol?
+    private let remoteSaveGate = RemoteSaveGate()
+    private var didApplyRemote = false
+
+    private enum Trigger {
+        case automatic
+        case afterLocalSave
+        case manual
+    }
 
     private init() {
         if let stored = UserDefaults.standard.object(forKey: lastSyncKey) as? Date {
@@ -77,6 +313,24 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
+    /// Watches the view context so local edits sync after a short quiet period.
+    /// Saves made by pull itself are ignored.
+    func startObservingLocalSaves() {
+        guard saveObserver == nil else { return }
+        let gate = remoteSaveGate
+        let context = PersistenceController.shared.container.viewContext
+        saveObserver = NotificationCenter.default.addObserver(
+            forName: .NSManagedObjectContextDidSave,
+            object: context,
+            queue: nil
+        ) { [weak self] _ in
+            guard gate.depth == 0 else { return }
+            Task { @MainActor in
+                self?.handleLocalSave()
+            }
+        }
+    }
+
     func signIn(email: String, password: String) async throws {
         let client = try requireClient()
         let session = try await client.auth.signIn(email: email, password: password)
@@ -89,6 +343,10 @@ final class CloudSyncService: ObservableObject {
         email = nil
         uploadSummary = nil
         lastError = nil
+        debouncedSaveTask?.cancel()
+        debouncedSaveTask = nil
+        needsFollowUp = false
+        clearWatermarks()
         status = "Signed out. Local books stay on this device."
     }
 
@@ -112,25 +370,41 @@ final class CloudSyncService: ObservableObject {
         isWorking = true
         status = "Uploading…"
         defer { isWorking = false }
+        let started = Date()
         try await runUpload(context: context)
+        // Rows edited before this upload were just sent. Later syncs only push newer local edits.
+        notePushSuccess(newest: started, fullSync: true)
     }
 
+    /// Manual Sync and pull-to-refresh. Runs immediately, ignoring the automatic cooldown.
     func sync(context: NSManagedObjectContext) async throws {
-        guard didUpload else {
-            throw CloudSyncError.server("Upload this device before syncing.")
+        try await runSync(context: context, trigger: .manual)
+    }
+
+    /// Launch, foreground, and debounced local saves. No-ops when signed out, before the first upload,
+    /// while a sync is already running, or inside the automatic cooldown.
+    func syncAutomatically(context: NSManagedObjectContext) async {
+        if Self.isUITestLaunch { return }
+        do {
+            try await runSync(context: context, trigger: .automatic)
+        } catch {
+            status = error.localizedDescription
         }
-        isWorking = true
-        defer { isWorking = false }
-        let token = try await accessToken()
-        let userId = try await userId()
-        try await pushDeletions(token: token)
-        try await pullDeletions(context: context, token: token)
-        for table in CloudTable.all {
-            try await pull(table, context: context, token: token)
-            try await push(table, context: context, token: token, userId: userId)
+    }
+
+    /// Pull-to-refresh. Same immediate path as Sync Now; errors land in `status`.
+    func syncFromUser(context: NSManagedObjectContext) async {
+        do {
+            try await sync(context: context)
+        } catch {
+            status = error.localizedDescription
         }
-        markSynced()
-        status = "Synced"
+    }
+
+    /// Applies one remote row. Used by sync and by tests.
+    func applyRemoteRow(_ row: [String: Any], entityName: String, context: NSManagedObjectContext) throws {
+        guard let table = CloudTable.all.first(where: { $0.local == entityName }) else { return }
+        try apply(row, table: table, context: context)
     }
 
     func localCounts(context: NSManagedObjectContext) -> [(String, Int)] {
@@ -185,13 +459,164 @@ final class CloudSyncService: ObservableObject {
         UserDefaults.standard.set(now, forKey: lastSyncKey)
     }
 
-    private func pullDeletions(context: NSManagedObjectContext, token: String) async throws {
-        let rows = try await get(path: "deletions?select=id,entity&order=deleted_at.asc", token: token)
-        for row in rows {
-            guard let entity = row["entity"] as? String, let id = uuid(row["id"]) else { continue }
-            deleteLocal(entity: entity, id: id, context: context)
+    private func runSync(context: NSManagedObjectContext, trigger: Trigger) async throws {
+        if trigger != .manual, Self.isUITestLaunch { return }
+        guard didUpload else {
+            if trigger == .manual {
+                status = "Sign in, then upload this device before sync."
+            }
+            return
         }
-        if context.hasChanges { try context.save() }
+        guard email != nil else {
+            if trigger == .manual {
+                status = "Sign in to sync."
+            }
+            return
+        }
+        if let activeSync {
+            if trigger == .automatic { return }
+            needsFollowUp = true
+            try await activeSync.value
+            return
+        }
+        if trigger == .automatic {
+            guard CloudSyncScheduling.shouldRunAutomatic(
+                isWorking: isWorking,
+                isSignedIn: true,
+                didUpload: true,
+                lastStarted: lastSyncStarted,
+                now: Date()
+            ) else { return }
+        }
+
+        let task = Task { @MainActor in
+            try await self.performSync(context: context)
+        }
+        activeSync = task
+        do {
+            try await task.value
+            activeSync = nil
+        } catch {
+            activeSync = nil
+            needsFollowUp = false
+            status = error.localizedDescription
+            throw error
+        }
+        if needsFollowUp {
+            needsFollowUp = false
+            try await runSync(context: context, trigger: .afterLocalSave)
+        }
+    }
+
+    private func performSync(context: NSManagedObjectContext) async throws {
+        isWorking = true
+        lastSyncStarted = Date()
+        didApplyRemote = false
+        defer {
+            isWorking = false
+            if didApplyRemote {
+                NotificationCenter.default.post(name: .cloudSyncDidApplyRemoteChanges, object: nil)
+            }
+        }
+        let token = try await accessToken()
+        let userId = try await userId()
+        let pushCursor = pushWatermark
+        try await pushDeletions(token: token)
+        try await pullDeletions(context: context, token: token)
+        var newestPush: Date?
+        for table in CloudTable.all {
+            try await pull(table, context: context, token: token)
+            if let newest = try await push(table, context: context, token: token, userId: userId, since: pushCursor) {
+                newestPush = max(newestPush ?? newest, newest)
+            }
+        }
+        notePushSuccess(newest: newestPush, fullSync: pushCursor == nil)
+        markSynced()
+        status = "Synced"
+    }
+
+    private static var isUITestLaunch: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-UITestingSampleData")
+        #else
+        false
+        #endif
+    }
+
+    private func handleLocalSave() {
+        if Self.isUITestLaunch { return }
+        guard CloudSyncScheduling.shouldScheduleSaveSync(
+            applyingRemoteChanges: false,
+            isSignedIn: email != nil,
+            didUpload: didUpload
+        ) else { return }
+        debouncedSaveTask?.cancel()
+        let context = PersistenceController.shared.container.viewContext
+        debouncedSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(CloudSyncScheduling.saveDebounce * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self.syncAfterLocalSave(context: context)
+        }
+    }
+
+    private func syncAfterLocalSave(context: NSManagedObjectContext) async {
+        if isWorking || activeSync != nil {
+            needsFollowUp = true
+            return
+        }
+        try? await runSync(context: context, trigger: .afterLocalSave)
+    }
+
+    private func pullWatermarkKey(_ remote: String) -> String {
+        "cloud.pullWatermark.\(remote)"
+    }
+
+    private func storedDate(_ key: String) -> Date? {
+        UserDefaults.standard.object(forKey: key) as? Date
+    }
+
+    private var pushWatermark: Date? { storedDate(pushWatermarkKey) }
+
+    private func notePushSuccess(newest: Date?, fullSync: Bool) {
+        if let newest {
+            let existing = pushWatermark
+            UserDefaults.standard.set(max(existing ?? newest, newest), forKey: pushWatermarkKey)
+        } else if fullSync {
+            UserDefaults.standard.set(Date(), forKey: pushWatermarkKey)
+        }
+    }
+
+    private func clearWatermarks() {
+        let defaults = UserDefaults.standard
+        for table in CloudTable.all {
+            defaults.removeObject(forKey: pullWatermarkKey(table.remote))
+        }
+        defaults.removeObject(forKey: deletionWatermarkKey)
+        defaults.removeObject(forKey: pushWatermarkKey)
+    }
+
+    private func pullDeletions(context: NSManagedObjectContext, token: String) async throws {
+        let stored = storedDate(deletionWatermarkKey)
+        let since = CloudSyncWatermark.pullSince(stored: stored)
+        var afterID: String?
+        var pages = 0
+        var newest = stored
+        while pages < 10_000 {
+            pages += 1
+            let rows = try await get(path: CloudSyncQuery.deletionsPath(since: since, afterID: afterID), token: token)
+            if rows.isEmpty { break }
+            for row in rows {
+                guard let entity = row["entity"] as? String, let id = uuid(row["id"]) else { continue }
+                deleteLocal(entity: entity, id: id, context: context)
+            }
+            if try saveFromSync(context) { didApplyRemote = true }
+            newest = CloudSyncWatermark.advance(stored: newest, rows: rows, key: "deleted_at")
+            guard let next = CloudSyncQuery.nextPageID(after: afterID, page: rows) else { break }
+            afterID = next
+        }
+        if let newest {
+            UserDefaults.standard.set(newest, forKey: deletionWatermarkKey)
+        }
     }
 
     private func pushDeletions(token: String) async throws {
@@ -204,11 +629,27 @@ final class CloudSyncService: ObservableObject {
     }
 
     private func pull(_ table: CloudTable, context: NSManagedObjectContext, token: String) async throws {
-        let rows = try await get(path: "\(table.remote)?select=*&order=updated_at.asc", token: token)
-        for row in rows {
-            try apply(row, table: table, context: context)
+        let stored = storedDate(pullWatermarkKey(table.remote))
+        let since = CloudSyncWatermark.pullSince(stored: stored)
+        var afterID: String?
+        var pages = 0
+        var newest = stored
+        while pages < 10_000 {
+            pages += 1
+            let path = CloudSyncQuery.pullPath(table: table.remote, since: since, afterID: afterID)
+            let rows = try await get(path: path, token: token)
+            if rows.isEmpty { break }
+            for row in rows {
+                try apply(row, table: table, context: context)
+            }
+            if try saveFromSync(context) { didApplyRemote = true }
+            newest = CloudSyncWatermark.advance(stored: newest, rows: rows, key: "updated_at")
+            guard let next = CloudSyncQuery.nextPageID(after: afterID, page: rows) else { break }
+            afterID = next
         }
-        if context.hasChanges { try context.save() }
+        if let newest {
+            UserDefaults.standard.set(newest, forKey: pullWatermarkKey(table.remote))
+        }
     }
 
     private func runUpload(context: NSManagedObjectContext) async throws {
@@ -264,31 +705,7 @@ final class CloudSyncService: ObservableObject {
         return "Sent so far: \(parts.joined(separator: ", "))."
     }
 
-    private func push(_ table: CloudTable, context: NSManagedObjectContext, token: String, userId: String) async throws {
-        let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
-        let objects = try context.fetch(request)
-        for object in objects {
-            let payload = table.payload(object, userId)
-            do {
-                try await send(
-                    path: "\(table.remote)?on_conflict=id",
-                    method: "POST",
-                    body: payload,
-                    token: token,
-                    prefer: "resolution=merge-duplicates,return=minimal"
-                )
-            } catch CloudSyncError.stale {
-                if let id = payload["id"] as? String {
-                    let remote = try await get(path: "\(table.remote)?id=eq.\(id)&select=*", token: token)
-                    if let row = remote.first {
-                        try apply(row, table: table, context: context)
-                    }
-                }
-            }
-        }
-        if context.hasChanges { try context.save() }
-    }
-
+    /// Full upload. Blank shells are left out so they cannot overwrite a good server row.
     private func pushBatch(_ table: CloudTable, context: NSManagedObjectContext, token: String, userId: String) async throws -> Int {
         let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
         let objects: [NSManagedObject]
@@ -304,12 +721,15 @@ final class CloudSyncService: ObservableObject {
         }
         if assignedID {
             do {
-                try context.save()
+                _ = try saveFromSync(context)
             } catch {
                 throw CloudSyncError.server("Could not save local ids for \(table.local): \(error.localizedDescription)")
             }
         }
-        let rows = objects.map { table.payload($0, userId) }
+        let rows = objects.compactMap { object -> [String: Any]? in
+            if isUnappliedShell(object) { return nil }
+            return table.payload(object, userId)
+        }
         if rows.contains(where: { ($0["id"] as? String)?.isEmpty != false }) {
             throw CloudSyncError.server("\(table.remote) has a row with no id, so nothing in that table was sent.")
         }
@@ -333,14 +753,118 @@ final class CloudSyncService: ObservableObject {
         return sent
     }
 
+    @discardableResult
+    private func push(
+        _ table: CloudTable,
+        context: NSManagedObjectContext,
+        token: String,
+        userId: String,
+        since watermark: Date?
+    ) async throws -> Date? {
+        let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
+        let objects: [NSManagedObject]
+        do {
+            objects = try context.fetch(request)
+        } catch {
+            throw CloudSyncError.server("Could not read local \(table.local): \(error.localizedDescription)")
+        }
+        var pending: [(payload: [String: Any], stamp: Date?)] = []
+        var newest: Date?
+        for object in objects {
+            if isUnappliedShell(object) { continue }
+            let updatedAt = object.value(forKey: "updatedAt") as? Date
+            let createdAt = object.value(forKey: "createdAt") as? Date
+            guard CloudSyncWatermark.needsPush(updatedAt: updatedAt, createdAt: createdAt, since: watermark) else { continue }
+            if (object.value(forKey: "id") as? UUID) == nil {
+                object.setValue(UUID(), forKey: "id")
+            }
+            let payload = table.payload(object, userId)
+            let stamp = (object.value(forKey: "updatedAt") as? Date) ?? updatedAt ?? createdAt
+            pending.append((payload, stamp))
+            if let stamp {
+                newest = max(newest ?? stamp, stamp)
+            }
+        }
+        if context.hasChanges {
+            _ = try saveFromSync(context)
+        }
+        let size = 200
+        var start = 0
+        while start < pending.count {
+            let end = min(start + size, pending.count)
+            let chunk = Array(pending[start..<end])
+            do {
+                try await send(
+                    path: "\(table.remote)?on_conflict=id",
+                    method: "POST",
+                    body: chunk.map(\.payload),
+                    token: token,
+                    prefer: "resolution=merge-duplicates,return=minimal"
+                )
+            } catch CloudSyncError.stale {
+                for item in chunk {
+                    try await pushOne(item.payload, table: table, context: context, token: token)
+                }
+            }
+            start = end
+        }
+        if try saveFromSync(context) { didApplyRemote = true }
+        return newest
+    }
+
+    private func pushOne(
+        _ payload: [String: Any],
+        table: CloudTable,
+        context: NSManagedObjectContext,
+        token: String
+    ) async throws {
+        do {
+            try await send(
+                path: "\(table.remote)?on_conflict=id",
+                method: "POST",
+                body: payload,
+                token: token,
+                prefer: "resolution=merge-duplicates,return=minimal"
+            )
+        } catch CloudSyncError.stale {
+            if let id = payload["id"] as? String {
+                let remote = try await get(path: "\(table.remote)?id=eq.\(id)&select=*", token: token)
+                if let row = remote.first {
+                    try apply(row, table: table, context: context)
+                }
+            }
+        }
+    }
+
     private func apply(_ row: [String: Any], table: CloudTable, context: NSManagedObjectContext) throws {
         guard let id = uuid(row["id"]) else { return }
         if tombstoneExists(id, context: context) { return }
-        let object = try fetchOrInsert(table.local, id: id, context: context)
-        let remoteUpdated = date(row["updated_at"]) ?? Date.distantPast
-        let localUpdated = object.value(forKey: "updatedAt") as? Date ?? .distantPast
-        if object.value(forKey: "id") != nil, localUpdated > remoteUpdated { return }
+        let (object, isNew) = try fetchOrInsert(table.local, id: id, context: context)
+        let localUpdated = object.value(forKey: "updatedAt") as? Date
+        let remoteUpdated = CloudSyncDates.parse(row["updated_at"])
+        guard CloudSyncMerge.shouldApplyRemote(
+            isNew: isNew,
+            isUnappliedShell: isUnappliedShell(object),
+            localUpdated: localUpdated,
+            remoteUpdated: remoteUpdated
+        ) else { return }
         table.apply(row, object, context)
+    }
+
+    /// A previous pull inserted an id and then skipped the payload, leaving a blank row.
+    private func isUnappliedShell(_ object: NSManagedObject) -> Bool {
+        guard object.value(forKey: "createdAt") == nil else { return false }
+        let attributes = object.entity.attributesByName
+        if attributes["name"] != nil, let name = object.value(forKey: "name") as? String, !name.isEmpty {
+            return false
+        }
+        if attributes["title"] != nil, let title = object.value(forKey: "title") as? String, !title.isEmpty {
+            return false
+        }
+        if attributes["fileName"] != nil, let fileName = object.value(forKey: "fileName") as? String, !fileName.isEmpty {
+            return false
+        }
+        return true
     }
 
     private func tombstoneExists(_ id: UUID, context: NSManagedObjectContext) -> Bool {
@@ -357,14 +881,24 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
-    private func fetchOrInsert(_ entity: String, id: UUID, context: NSManagedObjectContext) throws -> NSManagedObject {
+    private func fetchOrInsert(_ entity: String, id: UUID, context: NSManagedObjectContext) throws -> (NSManagedObject, Bool) {
         let request = NSFetchRequest<NSManagedObject>(entityName: entity)
         request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
         request.fetchLimit = 1
-        if let found = try context.fetch(request).first { return found }
+        if let found = try context.fetch(request).first { return (found, false) }
         let created = NSEntityDescription.insertNewObject(forEntityName: entity, into: context)
         created.setValue(id, forKey: "id")
-        return created
+        return (created, true)
+    }
+
+    /// Saves pull/push changes without letting the save observer schedule another sync.
+    @discardableResult
+    private func saveFromSync(_ context: NSManagedObjectContext) throws -> Bool {
+        guard context.hasChanges else { return false }
+        remoteSaveGate.depth += 1
+        defer { remoteSaveGate.depth -= 1 }
+        try context.save()
+        return true
     }
 
     private func get(path: String, token: String) async throws -> [[String: Any]] {
@@ -443,12 +977,6 @@ final class CloudSyncService: ObservableObject {
         return nil
     }
 
-    private func date(_ value: Any?) -> Date? {
-        guard let raw = value as? String else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
-    }
 }
 
 enum CloudSyncError: LocalizedError {
@@ -804,18 +1332,7 @@ private func day(_ date: Date?) -> String? {
 }
 
 private func date(_ value: Any?) -> Date? {
-    guard let raw = value as? String else { return nil }
-    if raw.count == 10 {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: raw)
-    }
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+    CloudSyncDates.parse(value)
 }
 
 private func decimal(_ value: Any?) -> NSDecimalNumber? {

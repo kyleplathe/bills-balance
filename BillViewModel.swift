@@ -26,7 +26,8 @@ class BillViewModel: ObservableObject {
     private var billsBeingToggled: Set<NSManagedObjectID> = [] // Track bills currently being toggled to prevent rapid duplicate calls
     private var skipAutoPayUntil: Date? = nil // Skip auto-pay processing until this date (used during import)
     private var billsByMonthCache: [Date: [Bill]] = [:]
-    
+    private var cloudSyncObserver: NSObjectProtocol?
+
     init(context: NSManagedObjectContext,
          notificationManager: NotificationManager = NotificationManager(),
          accountViewModel: AccountViewModel? = nil,
@@ -36,11 +37,35 @@ class BillViewModel: ObservableObject {
         self.accountViewModel = accountViewModel
         self.billRepository = billRepository
         fetchBills()
+        observeCloudSync()
         // Clean up any existing duplicates on initialization (delayed to ensure context is ready)
         // Only run once per app session to avoid interfering with user deletions
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             self.removeDuplicateBills()
         }
+    }
+
+    deinit {
+        if let cloudSyncObserver {
+            NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+    }
+
+    private func observeCloudSync() {
+        cloudSyncObserver = NotificationCenter.default.addObserver(
+            forName: .cloudSyncDidApplyRemoteChanges,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadAfterCloudSync()
+            }
+        }
+    }
+
+    /// Reloads the visible list without generating occurrences or running auto-pay.
+    func reloadAfterCloudSync() {
+        refreshVisibleBillsFromStore()
     }
 
     @MainActor

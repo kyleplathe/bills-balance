@@ -271,6 +271,7 @@ final class ReportsViewModel: ObservableObject {
     private let bitcoinPriceService: BitcoinPriceService
     private let calendar = Calendar.current
     private var creditCardManager: CreditCardManager?
+    private var cloudSyncObserver: NSObjectProtocol?
 
     init(context: NSManagedObjectContext, bitcoinPriceService: BitcoinPriceService, creditCardManager: CreditCardManager? = nil) {
         self.context = context
@@ -301,6 +302,31 @@ final class ReportsViewModel: ObservableObject {
         if let storedOrder = UserDefaults.standard.array(forKey: Self.usdBtcBillOrderKey) as? [String] {
             usdBtcBillOrder = storedOrder
         }
+        observeCloudSync()
+    }
+
+    deinit {
+        if let cloudSyncObserver {
+            NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+    }
+
+    private func observeCloudSync() {
+        cloudSyncObserver = NotificationCenter.default.addObserver(
+            forName: .cloudSyncDidApplyRemoteChanges,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadAfterCloudSync()
+            }
+        }
+    }
+
+    /// Reloads Activity when it is already on screen. Skips the first load so a background sync does not blank the report.
+    func reloadAfterCloudSync() {
+        guard monthlyReport != nil || weeklyReport != nil || yearWrapReport != nil else { return }
+        refresh()
     }
 
     var hasActiveBitcoinDigitalWallet: Bool {

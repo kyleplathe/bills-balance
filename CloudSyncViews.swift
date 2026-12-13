@@ -71,7 +71,7 @@ struct CloudSyncSettingsSection: View {
         } header: {
             Text("Cloud Sync")
         } footer: {
-            Text("Signing in uploads this device’s books. Upload My Local Data sends them again. The result lists each table’s row count, or the exact error.")
+            Text("Signing in uploads this device’s books. After that, changes sync when you open the app, come back to it, or edit your books. Sync Now still runs right away. Upload My Local Data sends everything again and lists each table’s row count, or the exact error. A newer row wins.")
         }
         .task {
             await sync.prepareSession()

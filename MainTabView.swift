@@ -36,6 +36,12 @@ struct MainTabView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     appLockManager.lockIfNeeded()
+                } else if phase == .active {
+                    Task {
+                        await CloudSyncService.shared.syncAutomatically(
+                            context: PersistenceController.shared.container.viewContext
+                        )
+                    }
                 }
             }
     }

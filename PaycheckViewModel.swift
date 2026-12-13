@@ -8,11 +8,31 @@ class PaycheckViewModel: ObservableObject {
     
     private let context: NSManagedObjectContext
     private weak var accountViewModel: AccountViewModel?
-    
+    private var cloudSyncObserver: NSObjectProtocol?
+
     init(context: NSManagedObjectContext, accountViewModel: AccountViewModel? = nil) {
         self.context = context
         self.accountViewModel = accountViewModel
         fetchPaychecks()
+        observeCloudSync()
+    }
+
+    deinit {
+        if let cloudSyncObserver {
+            NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+    }
+
+    private func observeCloudSync() {
+        cloudSyncObserver = NotificationCenter.default.addObserver(
+            forName: .cloudSyncDidApplyRemoteChanges,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.fetchPaychecks()
+            }
+        }
     }
     
     func attachAccountViewModel(_ accountViewModel: AccountViewModel) {

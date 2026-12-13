@@ -21,7 +21,8 @@ class AccountViewModel: ObservableObject {
     
     private let context: NSManagedObjectContext
     private var cachedCategoryUsage: [String: (count: Int, lastUsed: Date)]?
-    
+    private var cloudSyncObserver: NSObjectProtocol?
+
     init(context: NSManagedObjectContext) {
         self.context = context
         fetchAccounts()
@@ -29,6 +30,38 @@ class AccountViewModel: ObservableObject {
             selectedAccount = accounts.first
         }
         refreshLedgerEntries()
+        observeCloudSync()
+    }
+
+    deinit {
+        if let cloudSyncObserver {
+            NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+    }
+
+    private func observeCloudSync() {
+        cloudSyncObserver = NotificationCenter.default.addObserver(
+            forName: .cloudSyncDidApplyRemoteChanges,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadAfterCloudSync()
+            }
+        }
+    }
+
+    /// Refaults accounts so balances recompute from ledger rows a pull just saved.
+    func reloadAfterCloudSync() {
+        context.processPendingChanges()
+        let request = NSFetchRequest<Account>(entityName: "Account")
+        let stored = (try? context.fetch(request)) ?? []
+        for account in stored {
+            context.refresh(account, mergeChanges: true)
+        }
+        fetchAccounts()
+        refreshLedgerEntries()
+        invalidateCategoryUsageCache()
     }
     
     // MARK: - Fetch Data
@@ -445,10 +478,6 @@ class AccountViewModel: ObservableObject {
     
     func ledgerEntries(for account: Account) -> [LedgerEntry] {
         // Use objectID comparison for more reliable Core Data object matching
-        if let selected = selectedAccount, selected.objectID == account.objectID {
-            return ledgerEntries
-        }
-        
         let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
         request.predicate = NSPredicate(format: "account == %@", account)
         request.sortDescriptors = [
