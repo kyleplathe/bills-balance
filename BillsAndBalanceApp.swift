@@ -112,6 +112,8 @@ struct BillsAndBalanceApp: App {
                 _ = ShakeDetection.install
                 let started = ContinuousClock.now
                 await bootstrap.prepareIfNeeded()
+                await CloudSyncService.shared.prepareSession()
+                CloudSyncService.shared.startObservingLocalSaves()
                 let screenshotting = ProcessInfo.processInfo.arguments.contains("-UITestingSampleData")
                 let minimum: Duration = screenshotting ? .zero : .milliseconds(900)
                 let elapsed = started.duration(to: .now)
@@ -121,6 +123,9 @@ struct BillsAndBalanceApp: App {
                 withAnimation(screenshotting ? nil : .easeOut(duration: 0.32)) {
                     showSplash = false
                 }
+                await CloudSyncService.shared.syncAutomatically(
+                    context: persistenceController.container.viewContext
+                )
             }
         }
     }

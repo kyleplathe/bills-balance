@@ -237,6 +237,9 @@ struct AccountDetailView: View {
             // Refresh transactions when Core Data saves (e.g., when reconciled status changes)
             loadTransactions()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidApplyRemoteChanges)) { _ in
+            loadTransactions()
+        }
         .onChange(of: bitcoinPriceService.showInBitcoin) { _, _ in
             // Refresh view when currency display changes
         }
@@ -268,6 +271,12 @@ struct AccountDetailView: View {
             }
 
             transactionsSection
+        }
+        .refreshable {
+            await CloudSyncService.shared.syncFromUser(
+                context: PersistenceController.shared.container.viewContext
+            )
+            loadTransactions()
         }
     }
     

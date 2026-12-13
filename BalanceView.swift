@@ -120,6 +120,11 @@ struct BalanceView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .refreshable {
+            await CloudSyncService.shared.syncFromUser(
+                context: PersistenceController.shared.container.viewContext
+            )
+        }
         .navigationTitle("Balance")
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
