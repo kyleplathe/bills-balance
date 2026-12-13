@@ -940,7 +940,8 @@ final class ReportsViewModel: ObservableObject {
         let rangeEnd = calendar.date(byAdding: .month, value: lookbackMonths, to: startOfStart) ?? now
         let allEntries = fetchEntries(from: startOfStart, to: rangeEnd)
         let candidates: [BillBtcBacktest.LedgerCandidate] = allEntries.compactMap { entry in
-            guard let account = entry.account, !account.isHiddenFlag, !entry.isCredit, let date = entry.date else { return nil }
+            guard let account = entry.account, !account.isHiddenFlag, let date = entry.date else { return nil }
+            guard BillBtcBacktest.isUsdBtcBillPayment(kind: entry.storedKind, isCredit: entry.isCredit) else { return nil }
             let usd = abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService))
             let btcQty = bitcoinSpendAmount(for: entry)
             let btc: Decimal? = btcQty > 0 ? btcQty : nil
@@ -958,7 +959,9 @@ final class ReportsViewModel: ObservableObject {
                 price: price,
                 billName: entry.bill?.name ?? display,
                 billSeriesId: entry.bill?.seriesId,
-                category: entry.category
+                category: entry.category,
+                source: entry.sourceValue,
+                kind: entry.storedKind
             )
         }
 
@@ -973,6 +976,7 @@ final class ReportsViewModel: ObservableObject {
             return
         }
 
+        let btcCandidates = candidates.filter { ($0.btc ?? 0) > 0 }
         var billMonthPoints = Array(repeating: [UsdBtcMonthPoint](), count: templates.count)
         var billUsd = Array(repeating: Decimal(0), count: templates.count)
         var billBtcAt = Array(repeating: Decimal(0), count: templates.count)
@@ -990,7 +994,7 @@ final class ReportsViewModel: ObservableObject {
                 let due = BillBtcBacktest.dueDate(inMonth: mStart, day: template.dueDay, calendar: calendar)
                 let matchIdx = BillBtcBacktest.matchingIndex(
                     template: template,
-                    in: candidates.filter { ($0.btc ?? 0) > 0 },
+                    in: btcCandidates,
                     used: used,
                     monthStart: mStart,
                     monthEnd: mEnd,
@@ -999,17 +1003,23 @@ final class ReportsViewModel: ObservableObject {
                 let actual: BillBtcBacktest.LedgerCandidate?
                 if let matchIdx {
                     used.insert(matchIdx)
-                    actual = candidates[matchIdx]
+                    actual = btcCandidates[matchIdx]
                 } else {
                     actual = nil
                 }
-                let hist = bitcoinPriceService.historicalUSDPrice(on: actual?.date ?? due)
-                    ?? BillBtcBacktest.fallbackBtcUsd(on: actual?.date ?? due, calendar: calendar)
+                let historical = bitcoinPriceService.historicalUSDPrice(on: actual?.date ?? due)
+                guard BillBtcBacktest.shouldIncludeUsdBtcMonth(
+                    monthStart: mStart,
+                    now: now,
+                    hasActualPayment: actual != nil,
+                    historicalPrice: historical,
+                    calendar: calendar
+                ) else { continue }
                 guard let amount = BillBtcBacktest.monthAmount(
                     template: template,
                     dueDate: due,
                     actual: actual,
-                    historicalPrice: hist,
+                    historicalPrice: historical,
                     currentPrice: currentPrice,
                     now: now,
                     calendar: calendar,
@@ -1292,7 +1302,8 @@ final class ReportsViewModel: ObservableObject {
                 amount: bill.amountDecimal,
                 dueDate: bill.dueDate,
                 seriesId: bill.seriesId,
-                category: bill.category
+                category: bill.category,
+                trackInBitcoin: bill.trackInBitcoinFlag
             )
         }
         return BillBtcBacktest.templates(from: sources, calendar: calendar)

@@ -7,6 +7,7 @@ enum BillBtcBacktest {
         var dueDay: Int
         var seriesId: UUID?
         var category: String?
+        var trackInBitcoin: Bool = false
     }
 
     struct BillSource: Equatable {
@@ -16,6 +17,7 @@ enum BillBtcBacktest {
         var dueDate: Date?
         var seriesId: UUID?
         var category: String?
+        var trackInBitcoin: Bool = false
     }
 
     struct LedgerCandidate {
@@ -27,6 +29,8 @@ enum BillBtcBacktest {
         var billName: String?
         var billSeriesId: UUID?
         var category: String?
+        var source: String? = nil
+        var kind: String? = nil
     }
 
     struct MonthAmount: Equatable {
@@ -116,7 +120,8 @@ enum BillBtcBacktest {
                 amount: bill.amount,
                 dueDay: calendar.component(.day, from: bill.dueDate ?? Date()),
                 seriesId: bill.seriesId,
-                category: bill.category
+                category: bill.category,
+                trackInBitcoin: bill.trackInBitcoin
             )
         }
         let uniqueByName = Dictionary(grouping: latestTemplates, by: \.name).values.compactMap { group in
@@ -190,14 +195,33 @@ enum BillBtcBacktest {
             }
         }
 
-        return ranked.max(by: { $0.score < $1.score })?.index
+        guard !ranked.isEmpty else { return nil }
+        return ranked.min(by: { lhs, rhs in
+            let left = candidates[lhs.index]
+            let right = candidates[rhs.index]
+            let leftManual = left.source == "manual"
+            let rightManual = right.source == "manual"
+            if leftManual != rightManual { return !leftManual }
+            if left.date != right.date { return left.date < right.date }
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.index < rhs.index
+        })?.index
+    }
+
+    /// Spend rows can be bill payments. Transfers, credits, and other kinds cannot.
+    static func isUsdBtcBillPayment(kind: String, isCredit: Bool) -> Bool {
+        !isCredit && kind == LedgerKind.spend
+    }
+
+    static func paymentCandidates(_ rows: [LedgerCandidate]) -> [LedgerCandidate] {
+        rows.filter { isUsdBtcBillPayment(kind: $0.kind ?? LedgerKind.spend, isCredit: false) }
     }
 
     /// True when a debit with stored sats matches this bill (Strike bill pay, linked or by name/amount).
     static func hasBitcoinPayment(template: Template, in candidates: [LedgerCandidate]) -> Bool {
         matchingIndex(
             template: template,
-            in: candidates.filter { ($0.btc ?? 0) > 0 },
+            in: paymentCandidates(candidates).filter { ($0.btc ?? 0) > 0 },
             used: [],
             monthStart: .distantPast,
             monthEnd: .distantFuture
@@ -205,10 +229,12 @@ enum BillBtcBacktest {
     }
 
     static func bitcoinPaidTemplates(from templates: [Template], candidates: [LedgerCandidate]) -> [Template] {
-        let btcCandidates = candidates.filter { ($0.btc ?? 0) > 0 }
+        let flagged = templates.filter(\.trackInBitcoin)
+        let pool = flagged.isEmpty ? templates : flagged
+        let btcCandidates = paymentCandidates(candidates).filter { ($0.btc ?? 0) > 0 }
         var used = Set<Int>()
         var paid: [Template] = []
-        for template in templates {
+        for template in pool {
             guard let idx = matchingIndex(
                 template: template,
                 in: btcCandidates,
@@ -216,15 +242,6 @@ enum BillBtcBacktest {
                 monthStart: .distantPast,
                 monthEnd: .distantFuture
             ) else { continue }
-            used.insert(idx)
-            paid.append(template)
-        }
-        for template in templates where !paid.contains(where: { $0.name == template.name }) {
-            let uniqueAmount = templates.filter { amountsClose($0.amount, template.amount) }.count == 1
-            guard uniqueAmount else { continue }
-            guard let idx = btcCandidates.enumerated().first(where: { index, row in
-                !used.contains(index) && amountsClose(row.usd, template.amount)
-            })?.offset else { continue }
             used.insert(idx)
             paid.append(template)
         }
@@ -255,8 +272,8 @@ enum BillBtcBacktest {
         guard billUsd > 0 else { return nil }
 
         let price: Decimal? = {
-            if let hist = historicalPrice, hist > 0 { return hist }
             if let stored = actual?.price, stored > 0 { return stored }
+            if let hist = historicalPrice, hist > 0 { return hist }
             let fallback = fallbackBtcUsd(on: dueDate, calendar: calendar)
             if fallback > 0 { return fallback }
             return currentPrice > 0 ? currentPrice : nil
@@ -272,6 +289,20 @@ enum BillBtcBacktest {
             price: price,
             isEstimate: actual == nil
         )
+    }
+
+    /// Past months need a real daily close to be drawn as an estimate. The current month is drawn only when a payment matched.
+    static func shouldIncludeUsdBtcMonth(
+        monthStart: Date,
+        now: Date,
+        hasActualPayment: Bool,
+        historicalPrice: Decimal?,
+        calendar: Calendar
+    ) -> Bool {
+        let isCurrentMonth = calendar.isDate(monthStart, equalTo: now, toGranularity: .month)
+        if isCurrentMonth && !hasActualPayment { return false }
+        if !hasActualPayment && (historicalPrice == nil || (historicalPrice ?? 0) <= 0) { return false }
+        return true
     }
 
     static let fallbackBtcUsdByYear: [Int: Decimal] = [
@@ -724,9 +755,23 @@ enum BillBtcBacktest {
     }
 
     static func storyChange(from report: UsdBtcReportData) -> BitcoinSpendChange? {
-        headlineSpendChange(
-            btcAmounts: report.months.map(\.btcAmount),
+        smoothedHeadline(
+            from: report.months,
             monthCount: max(report.months.count, report.monthsBack)
+        )
+    }
+
+    /// Same first-vs-last read as `chartKeyItems`: the smoothed line, not the raw month endpoints.
+    static func smoothedHeadline(from points: [UsdBtcMonthPoint], monthCount: Int) -> BitcoinSpendChange? {
+        guard points.filter({ $0.btcAmount > 0 }).count >= minMatchedMonths else { return nil }
+        guard let line = indexedAverageLine(from: points),
+              let first = line.sats.first(where: { $0 > 0 }), first > 0 else { return nil }
+        let last = line.sats.last ?? first
+        let years = max(1, Int((Double(max(monthCount, 1)) / 12.0).rounded()))
+        return BitcoinSpendChange(
+            percentLess: Decimal((first - last) / first),
+            years: years,
+            monthCount: monthCount
         )
     }
 
@@ -831,8 +876,8 @@ enum BillBtcBacktest {
     }
 
     static func storyChange(bills: [UsdBtcBillSeries], monthsBack: Int) -> BitcoinSpendChange? {
-        let series = combinedSeries(from: bills)
-        return headlineSpendChange(btcAmounts: series.btc, monthCount: max(series.monthCount, monthsBack))
+        let combined = combinedBillSeries(from: bills)
+        return smoothedHeadline(from: combined.months, monthCount: max(combined.months.count, monthsBack))
     }
 
     static func storyAverages(bills: [UsdBtcBillSeries]) -> MonthlyAverages? {

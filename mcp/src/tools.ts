@@ -92,6 +92,7 @@ export const tools: ToolDef[] = [
     id: uuid, expected_updated_at: { type: "string" }, name: { type: "string" }, amount: money, due_day: day,
     account_id: uuid, recurrence_type: { type: "string" }, recurrence_interval: { type: "integer" },
     category: { type: "string" }, notes: { type: "string" }, auto_pay: { type: "boolean" }, is_paid: { type: "boolean" },
+    track_in_bitcoin: { type: "boolean" },
   }, ["id"], false),
   tool("mark_bill_paid", "Mark a bill paid or unpaid.", { id: uuid, is_paid: { type: "boolean" }, expected_updated_at: { type: "string" } }, ["id", "is_paid"], false),
   tool("delete_bill", "Confirm with the user before calling this. Permanently delete one bill.", { id: uuid, expected_updated_at: { type: "string" } }, ["id"], false),
@@ -235,6 +236,7 @@ export async function callTool(env: Env, session: Session, name: string, args: R
         method: "POST",
         body: JSON.stringify({
           user_id: userId, name: args.name, amount: num(args.amount), due_day: args.due_day,
+          due_date: typeof args.due_day === "string" ? `${args.due_day}T00:00:00Z` : null,
           account_id: args.account_id ?? null, recurrence_type: args.recurrence_type ?? "none",
           recurrence_interval: args.recurrence_interval ?? 0, category: args.category ?? null,
           notes: args.notes ?? null, auto_pay: args.auto_pay ?? false, updated_at: now,
@@ -243,8 +245,11 @@ export async function callTool(env: Env, session: Session, name: string, args: R
     case "update_bill":
     case "mark_bill_paid": {
       const patch: Record<string, unknown> = { updated_at: now }
-      if (name === "mark_bill_paid") patch.is_paid = args.is_paid
-      for (const key of ["name", "due_day", "account_id", "recurrence_type", "recurrence_interval", "category", "notes", "auto_pay", "is_paid"]) {
+      if (name === "mark_bill_paid") {
+        patch.is_paid = args.is_paid === true
+        patch.paid_date = args.is_paid === true ? now : null
+      }
+      for (const key of ["name", "due_day", "account_id", "recurrence_type", "recurrence_interval", "category", "notes", "auto_pay", "is_paid", "track_in_bitcoin"]) {
         if (args[key] !== undefined && name === "update_bill") patch[key] = key === "amount" ? num(args[key]) : args[key]
       }
       if (args.amount !== undefined && name === "update_bill") patch.amount = num(args.amount)
