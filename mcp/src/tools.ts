@@ -1,5 +1,5 @@
 import type { Env } from "./env"
-import { allows, userRest, userRpc, type Session } from "./supabase"
+import { allows, userRest, userRestAll, userRpc, type Session } from "./supabase"
 
 export interface ToolDef {
   name: string
@@ -168,32 +168,13 @@ export async function callTool(env: Env, session: Session, name: string, args: R
       return { ...status, scopes: session.scopes }
     }
     case "list_accounts": {
+      // public.list_accounts sums ledger_entries in SQL. A table select stops at 1,000 rows.
       const zone = typeof args.time_zone === "string" ? args.time_zone : await profileZone(env, userId)
-      const accounts = await userRest<Array<Record<string, unknown>>>(env, userId, "accounts?select=*&order=sort_order.asc")
-      const entries = await userRest<Array<{ account_id: string; amount: string; is_credit: boolean; is_reconciled: boolean }>>(
-        env, userId, "ledger_entries?select=account_id,amount,is_credit,is_reconciled"
-      )
-      const bills = await userRest<Array<{ account_id: string | null; amount: string; due_day: string | null; is_paid: boolean }>>(
-        env, userId, "bills?select=account_id,amount,due_day,is_paid&is_paid=eq.false"
-      )
-      const profile = await userRest<Array<{ projection_window_days: number }>>(env, userId, "profiles?select=projection_window_days")
-      const window = profile[0]?.projection_window_days ?? 30
-      const start = todayIn(zone)
-      return accounts.map((account) => {
-        const id = String(account.id)
-        const mine = entries.filter((entry) => entry.account_id === id)
-        const signed = (entry: { amount: string; is_credit: boolean }) => num(entry.amount) * (entry.is_credit ? 1 : -1)
-        const current = num(account.starting_balance) + mine.reduce((sum, entry) => sum + signed(entry), 0)
-        const cleared = num(account.starting_balance) + mine.filter((entry) => entry.is_reconciled).reduce((sum, entry) => sum + signed(entry), 0)
-        const unpaid = bills
-          .filter((bill) => bill.account_id === id && bill.due_day && bill.due_day >= start)
-          .reduce((sum, bill) => sum + num(bill.amount), 0)
-        return { ...account, cleared_balance: cleared, current_balance: current, available_balance: current - unpaid, projection_window_days: window }
-      })
+      return userRpc(env, userId, "list_accounts", { p_time_zone: zone })
     }
     case "list_upcoming_bills": {
       const zone = typeof args.time_zone === "string" ? args.time_zone : await profileZone(env, userId)
-      return userRest(env, userId, `bills?select=*&is_paid=eq.false&due_day=gte.${todayIn(zone)}&order=due_day.asc`)
+      return userRestAll(env, userId, `bills?select=*&is_paid=eq.false&due_day=gte.${todayIn(zone)}&order=due_day.asc,id.asc`)
     }
     case "list_bills": {
       const filters = ["select=*"]
@@ -201,14 +182,14 @@ export async function callTool(env: Env, session: Session, name: string, args: R
       if (typeof args.account_id === "string") filters.push(`account_id=eq.${args.account_id}`)
       if (typeof args.start_day === "string") filters.push(`due_day=gte.${args.start_day}`)
       if (typeof args.end_day === "string") filters.push(`due_day=lt.${args.end_day}`)
-      filters.push("order=due_day.asc")
-      return userRest(env, userId, `bills?${filters.join("&")}`)
+      filters.push("order=due_day.asc,id.asc")
+      return userRestAll(env, userId, `bills?${filters.join("&")}`)
     }
     case "get_bill":
       return userRest(env, userId, `bills?id=eq.${args.id}&select=*`)
     case "list_income": {
       const filter = typeof args.account_id === "string" ? `&account_id=eq.${args.account_id}` : ""
-      return userRest(env, userId, `paychecks?select=*${filter}&order=name.asc`)
+      return userRestAll(env, userId, `paychecks?select=*${filter}&order=name.asc,id.asc`)
     }
     case "list_transactions":
       return userRpc(env, userId, "list_transactions", { payload: args })

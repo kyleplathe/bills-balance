@@ -26,4 +26,6 @@ npm test
 npx wrangler deploy
 ```
 
+Apply `supabase/migrations/20261213023000_list_accounts_balances.sql` before deploying this Worker. `list_accounts` calls `public.list_accounts`. A Worker deploy without that function returns an error from the tool.
+
 Point the existing Cursor MCP client at the deployed URL. Existing client ids in `oauth_clients` keep working.
