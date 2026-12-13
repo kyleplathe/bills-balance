@@ -1,6 +1,6 @@
 # Bills & Balance MCP
 
-Cloudflare Worker the finance bot calls. Ledger queries use a short-lived user JWT so Postgres row level security applies. The service role key is not used.
+Cloudflare Worker the finance bot calls. An opaque OAuth access token is checked against `oauth_tokens` with `mcp_resolve_token`. Ledger queries then use a short-lived user JWT so Postgres row level security applies. The opaque token is never sent to Supabase as a JWT, and the service role key is not used.
 
 ## Secrets
 
@@ -14,7 +14,7 @@ Copy `.dev.vars.example` to `.dev.vars` for local `wrangler dev`. Do not commit 
 
 ## Auth
 
-Cursor completes OAuth against `/authorize` and `/token`. The app creates a pairing code; the consent page asks for that code. Tokens are stored as SHA-256 hashes in `oauth_tokens`. Scopes are `ledger:read` and `ledger:write`.
+Every MCP request without a valid access token, including `initialize` and `tools/list`, returns HTTP 401. `WWW-Authenticate` points at `/.well-known/oauth-protected-resource/mcp` and includes `scope`. Clients register at `POST /register`, then complete PKCE at `/authorize` and `/token`. The consent page asks for the pairing code from the app. Tokens are stored as SHA-256 hashes in `oauth_tokens`. Scopes are `ledger:read` and `ledger:write`.
 
 ## Deploy
 

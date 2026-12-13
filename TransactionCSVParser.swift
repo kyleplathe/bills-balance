@@ -225,8 +225,8 @@ enum TransactionCSVParser {
             sourceReference: external,
             merchantName: merchant,
             externalId: external,
-            category: category,
-            statementEndingBalance: ending
+            statementEndingBalance: ending,
+            category: category
         )
     }
 

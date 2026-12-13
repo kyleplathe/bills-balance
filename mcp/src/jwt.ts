@@ -4,7 +4,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
 }
 
-export async function signUserJwt(secret: string, userId: string, ttlSeconds = 600): Promise<string> {
+export async function signUserJwt(secret: string, userId: string, issuer: string, ttlSeconds = 600): Promise<string> {
   const now = Math.floor(Date.now() / 1000)
   const header = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ alg: "HS256", typ: "JWT" })))
   const payload = bytesToBase64Url(
@@ -12,7 +12,7 @@ export async function signUserJwt(secret: string, userId: string, ttlSeconds = 6
       JSON.stringify({
         aud: "authenticated",
         role: "authenticated",
-        iss: "supabase",
+        iss: issuer,
         sub: userId,
         iat: now,
         exp: now + ttlSeconds,

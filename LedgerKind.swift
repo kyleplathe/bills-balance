@@ -65,7 +65,7 @@ enum LedgerKind {
         switch kind {
         case refund: return -base
         case spend: return base + abs(fee)
-        case fee: return base
+        case Self.fee: return base
         default: return 0
         }
     }
@@ -86,8 +86,9 @@ enum LedgerKind {
     static func money(_ amount: Decimal) -> String {
         let number = NSDecimalNumber(decimal: amount)
         let sign = number.doubleValue < 0 ? "-" : ""
-        let amount = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), abs(number.doubleValue))
-        return "\(sign)$\(amount)"
+        let value = Swift.abs(number.doubleValue)
+        let formatted = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+        return "\(sign)$\(formatted)"
     }
 
     /// Title and marker checks are import suggestions. Stored `kind` is what totals use.

@@ -47,6 +47,8 @@ final class CloudSyncService: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var status = "Signed out"
     @Published private(set) var isWorking = false
+    @Published private(set) var uploadSummary: String?
+    @Published private(set) var lastError: String?
 
     private let didUploadKey = "cloud.didUpload"
     private let lastSyncKey = "cloud.lastSync"
@@ -69,7 +71,7 @@ final class CloudSyncService: ObservableObject {
     func prepareSession() async {
         guard let client = try? makeClient() else { return }
         self.client = client
-        if let session = try? await client.auth.session() {
+        if let session = try? await client.auth.session {
             email = session.user.email
             status = "Signed in"
         }
@@ -85,24 +87,37 @@ final class CloudSyncService: ObservableObject {
     func signOut() async {
         try? await client?.auth.signOut()
         email = nil
+        uploadSummary = nil
+        lastError = nil
         status = "Signed out. Local books stay on this device."
     }
 
-    func uploadLocalData(context: NSManagedObjectContext) async throws {
+    /// Starts an upload that keeps running if this screen closes. The summary and any error stay on `uploadSummary` and `lastError`.
+    func beginUpload(context: NSManagedObjectContext) {
+        guard !isWorking else { return }
         isWorking = true
+        status = "Uploading…"
+        lastError = nil
+        uploadSummary = nil
+        Task { @MainActor in
+            defer { self.isWorking = false }
+            try? await self.runUpload(context: context)
+        }
+    }
+
+    func uploadLocalData(context: NSManagedObjectContext) async throws {
+        guard !isWorking else {
+            throw CloudSyncError.server("Upload already running.")
+        }
+        isWorking = true
+        status = "Uploading…"
         defer { isWorking = false }
-        let token = try await accessToken()
-        let userId = try await userId()
-        try await pushAll(context: context, token: token, userId: userId)
-        UserDefaults.standard.set(true, forKey: didUploadKey)
-        markSynced()
-        status = "Upload finished"
+        try await runUpload(context: context)
     }
 
     func sync(context: NSManagedObjectContext) async throws {
         guard didUpload else {
-            status = "Sign in, then upload this device before sync."
-            return
+            throw CloudSyncError.server("Upload this device before syncing.")
         }
         isWorking = true
         defer { isWorking = false }
@@ -144,7 +159,7 @@ final class CloudSyncService: ObservableObject {
         guard let url = SupabaseConfig.url, let key = SupabaseConfig.anonKey else {
             throw CloudSyncError.notConfigured
         }
-        return try SupabaseClient(supabaseURL: url, supabaseKey: key)
+        return SupabaseClient(supabaseURL: url, supabaseKey: key)
     }
 
     private func requireClient() throws -> SupabaseClient {
@@ -156,12 +171,12 @@ final class CloudSyncService: ObservableObject {
 
     private func accessToken() async throws -> String {
         let client = try requireClient()
-        return try await client.auth.session().accessToken
+        return try await client.auth.session.accessToken
     }
 
     private func userId() async throws -> String {
         let client = try requireClient()
-        return try await client.auth.session().user.id.uuidString.lowercased()
+        return try await client.auth.session.user.id.uuidString.lowercased()
     }
 
     private func markSynced() {
@@ -196,11 +211,64 @@ final class CloudSyncService: ObservableObject {
         if context.hasChanges { try context.save() }
     }
 
+    private func runUpload(context: NSManagedObjectContext) async throws {
+        lastError = nil
+        uploadSummary = nil
+        let token = try await accessToken()
+        let userId = try await userId()
+        var counts: [String: Int] = [:]
+        do {
+            for table in CloudTable.all {
+                status = "Uploading \(table.remote)…"
+                counts[table.remote] = try await pushBatch(table, context: context, token: token, userId: userId)
+            }
+        } catch {
+            let detail = error.localizedDescription
+            let sent = sentSoFar(counts)
+            let message = sent.isEmpty || detail.hasPrefix("Uploaded ") ? detail : "\(sent) \(detail)"
+            uploadSummary = nil
+            lastError = message
+            status = message
+            throw CloudSyncError.server(message)
+        }
+        let text = uploadSummaryText(counts)
+        let total = counts.values.reduce(0, +)
+        if total == 0 {
+            uploadSummary = nil
+            lastError = text
+            status = text
+            throw CloudSyncError.server(text)
+        }
+        UserDefaults.standard.set(true, forKey: didUploadKey)
+        markSynced()
+        uploadSummary = text
+        lastError = nil
+        status = text
+    }
+
+    private func uploadSummaryText(_ counts: [String: Int]) -> String {
+        let parts = CloudTable.remoteOrder.map { name in "\(name) \(counts[name] ?? 0)" }.joined(separator: ", ")
+        let total = CloudTable.remoteOrder.reduce(0) { $0 + (counts[$1] ?? 0) }
+        if total == 0 {
+            return "Uploaded \(parts). No local rows were found, so nothing was sent to Supabase."
+        }
+        return "Uploaded \(parts)."
+    }
+
+    private func sentSoFar(_ counts: [String: Int]) -> String {
+        let parts = CloudTable.remoteOrder.compactMap { name -> String? in
+            guard let count = counts[name] else { return nil }
+            return "\(name) \(count)"
+        }
+        guard !parts.isEmpty else { return "" }
+        return "Sent so far: \(parts.joined(separator: ", "))."
+    }
+
     private func push(_ table: CloudTable, context: NSManagedObjectContext, token: String, userId: String) async throws {
         let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
-        let objects = (try? context.fetch(request)) ?? []
+        let objects = try context.fetch(request)
         for object in objects {
-            let payload = table.payload(object, userId: userId)
+            let payload = table.payload(object, userId)
             do {
                 try await send(
                     path: "\(table.remote)?on_conflict=id",
@@ -221,10 +289,48 @@ final class CloudSyncService: ObservableObject {
         if context.hasChanges { try context.save() }
     }
 
-    private func pushAll(context: NSManagedObjectContext, token: String, userId: String) async throws {
-        for table in CloudTable.all {
-            try await push(table, context: context, token: token, userId: userId)
+    private func pushBatch(_ table: CloudTable, context: NSManagedObjectContext, token: String, userId: String) async throws -> Int {
+        let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
+        let objects: [NSManagedObject]
+        do {
+            objects = try context.fetch(request)
+        } catch {
+            throw CloudSyncError.server("Could not read local \(table.local): \(error.localizedDescription)")
         }
+        var assignedID = false
+        for object in objects where (object.value(forKey: "id") as? UUID) == nil {
+            object.setValue(UUID(), forKey: "id")
+            assignedID = true
+        }
+        if assignedID {
+            do {
+                try context.save()
+            } catch {
+                throw CloudSyncError.server("Could not save local ids for \(table.local): \(error.localizedDescription)")
+            }
+        }
+        let rows = objects.map { table.payload($0, userId) }
+        if rows.contains(where: { ($0["id"] as? String)?.isEmpty != false }) {
+            throw CloudSyncError.server("\(table.remote) has a row with no id, so nothing in that table was sent.")
+        }
+        var sent = 0
+        let size = 200
+        var start = 0
+        while start < rows.count {
+            let end = min(start + size, rows.count)
+            let chunk = Array(rows[start..<end])
+            try await send(
+                path: "\(table.remote)?on_conflict=id",
+                method: "POST",
+                body: chunk,
+                token: token,
+                prefer: "resolution=merge-duplicates,return=minimal"
+            )
+            sent += chunk.count
+            start = end
+            status = "Uploading \(table.remote): \(sent) of \(rows.count)"
+        }
+        return sent
     }
 
     private func apply(_ row: [String: Any], table: CloudTable, context: NSManagedObjectContext) throws {
@@ -234,7 +340,7 @@ final class CloudSyncService: ObservableObject {
         let remoteUpdated = date(row["updated_at"]) ?? Date.distantPast
         let localUpdated = object.value(forKey: "updatedAt") as? Date ?? .distantPast
         if object.value(forKey: "id") != nil, localUpdated > remoteUpdated { return }
-        table.apply(row, to: object, context: context)
+        table.apply(row, object, context)
     }
 
     private func tombstoneExists(_ id: UUID, context: NSManagedObjectContext) -> Bool {
@@ -267,20 +373,33 @@ final class CloudSyncService: ObservableObject {
         return json as? [[String: Any]] ?? []
     }
 
-    private func send(path: String, method: String, body: [String: Any]?, token: String, prefer: String? = "return=minimal") async throws {
+    private func send(path: String, method: String, body: Any?, token: String, prefer: String? = "return=minimal") async throws {
         _ = try await request(path: path, method: method, body: body, token: token, prefer: prefer)
     }
 
-    private func request(path: String, method: String, body: [String: Any]?, token: String, prefer: String?) async throws -> Data {
-        guard let base = SupabaseConfig.url, let key = SupabaseConfig.anonKey else { throw CloudSyncError.notConfigured }
-        guard let url = URL(string: "rest/v1/\(path)", relativeTo: base) else { throw CloudSyncError.badURL }
+    private func restURL(path: String) throws -> URL {
+        guard let base = SupabaseConfig.url else { throw CloudSyncError.notConfigured }
+        var root = base.absoluteString
+        while root.hasSuffix("/") { root.removeLast() }
+        let suffix = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        guard let url = URL(string: root + "/rest/v1/" + suffix) else { throw CloudSyncError.badURL }
+        return url
+    }
+
+    private func request(path: String, method: String, body: Any?, token: String, prefer: String?) async throws -> Data {
+        guard let key = SupabaseConfig.anonKey else { throw CloudSyncError.notConfigured }
+        let url = try restURL(path: path)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(key, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let prefer { request.setValue(prefer, forHTTPHeaderField: "Prefer") }
         if let body {
+            guard JSONSerialization.isValidJSONObject(body) else {
+                throw CloudSyncError.server(jsonProblem(body) ?? "Could not encode \(path) as JSON.")
+            }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -293,9 +412,29 @@ final class CloudSyncService: ObservableObject {
         }
         guard (200..<300).contains(code) else {
             let text = String(data: data, encoding: .utf8) ?? "Sync failed"
-            throw CloudSyncError.server(text)
+            let clipped = text.count > 600 ? String(text.prefix(600)) : text
+            throw CloudSyncError.server("HTTP \(code) \(method) /rest/v1/\(path): \(clipped)")
         }
         return data
+    }
+
+    private func jsonProblem(_ value: Any, path: String = "body") -> String? {
+        switch value {
+        case is String, is NSNumber, is Bool, is Int, is Int16, is Int32, is Int64, is Double, is Float, is NSNull:
+            return nil
+        case let array as [Any]:
+            for (index, item) in array.enumerated() {
+                if let problem = jsonProblem(item, path: "\(path)[\(index)]") { return problem }
+            }
+            return nil
+        case let object as [String: Any]:
+            for (key, item) in object {
+                if let problem = jsonProblem(item, path: "\(path).\(key)") { return problem }
+            }
+            return nil
+        default:
+            return "Could not encode \(path) (\(type(of: value)))."
+        }
     }
 
     private func uuid(_ value: Any?) -> UUID? {
@@ -334,7 +473,9 @@ private struct CloudTable {
     let payload: (NSManagedObject, String) -> [String: Any]
     let apply: ([String: Any], NSManagedObject, NSManagedObjectContext) -> Void
 
-    static let all: [CloudTable] = [.accounts, .bills, .paychecks, .ledger, .categories, .batches]
+    /// Accounts and categories first, then bills and paychecks, then ledger rows that point at them.
+    static let all: [CloudTable] = [.accounts, .categories, .bills, .paychecks, .batches, .ledger]
+    static let remoteOrder = ["accounts", "categories", "bills", "paychecks", "import_batches", "ledger_entries"]
 
     static func remoteName(forDeletion entity: String) -> String {
         switch entity {
@@ -365,29 +506,29 @@ private struct CloudTable {
         return compact([
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
-            "name": object.value(forKey: "name"),
-            "type": object.value(forKey: "type"),
-            "starting_balance": decimalString(object.value(forKey: "startingBalance")),
+            "name": requiredText(object.value(forKey: "name"), fallback: "Account"),
+            "type": requiredText(object.value(forKey: "type"), fallback: "cash"),
+            "starting_balance": requiredMoney(object.value(forKey: "startingBalance")),
             "is_hidden": object.value(forKey: "isHidden") ?? false,
             "currency": object.value(forKey: "currency") ?? "USD",
-            "btc_display_format": object.value(forKey: "btcDisplayFormat"),
-            "fee_percentage": decimalString(object.value(forKey: "feePercentage")),
+            "btc_display_format": object.value(forKey: "btcDisplayFormat") ?? "sats",
+            "fee_percentage": decimalString(object.value(forKey: "feePercentage")) ?? "0",
             "sort_order": object.value(forKey: "order") ?? 0,
-            "reserve_balance": decimalString(object.value(forKey: "reserveBalance")),
+            "reserve_balance": decimalString(object.value(forKey: "reserveBalance")) ?? "0",
             "starting_balance_usd": decimalString(object.value(forKey: "startingBalanceUSD")),
             "starting_balance_btc_price": decimalString(object.value(forKey: "startingBalanceBTCPrice")),
             "is_snapshot": object.value(forKey: "isSnapshot") ?? false,
-            "snapshot_balance": decimalString(object.value(forKey: "snapshotBalance")),
-            "scope": account?.accountScope ?? "personal",
+            "snapshot_balance": decimalString(object.value(forKey: "snapshotBalance")) ?? "0",
+            "scope": allowedToken(account?.accountScope, allowed: ["personal", "business"], fallback: "personal"),
             "institution": account?.institutionValue,
             "last4": account?.last4Value,
             "plaid_account_id": account?.plaidAccountIdValue,
             "credit_limit": account?.creditLimitDecimal.map { "\($0)" },
-            "statement_day": account?.statementDayValue,
-            "payment_due_day": account?.paymentDueDayValue,
+            "statement_day": dayOfMonth(account?.statementDayValue),
+            "payment_due_day": dayOfMonth(account?.paymentDueDayValue),
             "aliases": account?.aliases ?? [],
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, _ in
         let account = object as? Account
@@ -422,8 +563,8 @@ private struct CloudTable {
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
             "account_id": ((object.value(forKey: "account") as? Account)?.id)?.uuidString,
-            "name": object.value(forKey: "name"),
-            "amount": decimalString(object.value(forKey: "amount")),
+            "name": requiredText(object.value(forKey: "name"), fallback: "Bill"),
+            "amount": requiredMoney(object.value(forKey: "amount")),
             "due_date": iso(object.value(forKey: "dueDate") as? Date),
             "due_day": day(object.value(forKey: "dueDate") as? Date),
             "is_paid": object.value(forKey: "isPaid") ?? false,
@@ -436,8 +577,8 @@ private struct CloudTable {
             "recurrence_interval": object.value(forKey: "recurrenceInterval") ?? 0,
             "series_id": (object.value(forKey: "seriesId") as? UUID)?.uuidString,
             "track_in_bitcoin": object.value(forKey: "trackInBitcoin") ?? false,
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, context in
         object.setValue(uuid(row["id"]), forKey: "id")
@@ -464,16 +605,16 @@ private struct CloudTable {
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
             "account_id": ((object.value(forKey: "account") as? Account)?.id)?.uuidString,
-            "name": object.value(forKey: "name"),
-            "amount": decimalString(object.value(forKey: "amount")),
+            "name": requiredText(object.value(forKey: "name"), fallback: "Income"),
+            "amount": requiredMoney(object.value(forKey: "amount")),
             "first_deposit_date": iso(object.value(forKey: "firstDepositDate") as? Date),
             "first_deposit_day": day(object.value(forKey: "firstDepositDate") as? Date),
             "notes": object.value(forKey: "notes"),
             "recurrence_type": object.value(forKey: "recurrenceType") ?? "monthly",
             "recurrence_interval": object.value(forKey: "recurrenceInterval") ?? 1,
             "auto_reconcile": object.value(forKey: "autoReconcile") ?? true,
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, context in
         object.setValue(uuid(row["id"]), forKey: "id")
@@ -496,9 +637,9 @@ private struct CloudTable {
             "user_id": userId,
             "account_id": entry?.account?.id?.uuidString,
             "bill_id": entry?.bill?.id?.uuidString,
-            "title": object.value(forKey: "title"),
-            "amount": decimalString(object.value(forKey: "amount")),
-            "entry_date": iso(object.value(forKey: "date") as? Date),
+            "title": requiredText(object.value(forKey: "title"), fallback: "Untitled"),
+            "amount": requiredMoney(object.value(forKey: "amount")),
+            "entry_date": requiredISO(object.value(forKey: "date") as? Date),
             "entry_day": day(object.value(forKey: "date") as? Date),
             "notes": object.value(forKey: "notes"),
             "is_credit": object.value(forKey: "isCredit") ?? false,
@@ -508,18 +649,19 @@ private struct CloudTable {
             "btc_amount": decimalString(object.value(forKey: "btcAmount")),
             "usd_amount": decimalString(object.value(forKey: "usdAmount")),
             "btc_price_at_transaction": decimalString(object.value(forKey: "btcPriceAtTransaction")),
-            "fee_amount": decimalString(object.value(forKey: "feeAmount")),
+            "fee_amount": requiredMoney(object.value(forKey: "feeAmount")),
             "merchant_name": entry?.merchantNameValue,
             "external_id": entry?.externalIdValue,
-            "source": entry?.sourceValue ?? "manual",
+            "source": allowedToken(entry?.sourceValue, allowed: ["manual", "plaid", "csv", "strike", "mcp"], fallback: "manual"),
             "pending": entry?.pendingFlag ?? false,
             "transfer_group_id": entry?.transferGroupIdValue?.uuidString,
-            "kind": entry?.storedKind ?? "spend",
+            "kind": allowedToken(entry?.storedKind, allowed: ["spend", "income", "transfer", "card_payment", "fee", "refund", "adjustment"], fallback: "spend"),
             "is_business_expense": entry?.isBusinessExpenseFlag ?? false,
-            "tax_category": entry?.taxCategoryValue,
+            "tax_category": validTax(entry?.taxCategoryValue),
+            "import_batch_id": relationID(object.value(forKey: "importBatch")),
             "receipt_note": entry?.receiptNoteValue,
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, context in
         let entry = object as? LedgerEntry
@@ -555,11 +697,11 @@ private struct CloudTable {
         compact([
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
-            "name": object.value(forKey: "name"),
+            "name": requiredText(object.value(forKey: "name"), fallback: "Category"),
             "color": object.value(forKey: "color"),
             "is_default": object.value(forKey: "isDefault") ?? false,
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, _ in
         object.setValue(uuid(row["id"]), forKey: "id")
@@ -575,13 +717,13 @@ private struct CloudTable {
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
             "account_id": ((object.value(forKey: "account") as? Account)?.id)?.uuidString,
-            "source": object.value(forKey: "source") ?? "csv",
+            "source": allowedToken(object.value(forKey: "source") as? String, allowed: ["manual", "plaid", "csv", "strike", "mcp"], fallback: "csv"),
             "file_name": object.value(forKey: "fileName"),
             "period_start": day(object.value(forKey: "periodStart") as? Date),
             "period_end": day(object.value(forKey: "periodEnd") as? Date),
             "statement_ending_balance": decimalString(object.value(forKey: "statementEndingBalance")),
-            "created_at": iso(object.value(forKey: "createdAt") as? Date),
-            "updated_at": iso(object.value(forKey: "updatedAt") as? Date)
+            "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
+            "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
         ])
     }, apply: { row, object, context in
         object.setValue(uuid(row["id"]), forKey: "id")
@@ -596,10 +738,50 @@ private struct CloudTable {
     })
 }
 
+private func requiredText(_ value: Any?, fallback: String) -> String {
+    let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return text.isEmpty ? fallback : text
+}
+
+private func requiredMoney(_ value: Any?) -> String {
+    decimalString(value) ?? "0"
+}
+
+private func requiredISO(_ date: Date?) -> String {
+    iso(date) ?? iso(Date()) ?? "1970-01-01T00:00:00.000Z"
+}
+
+private func allowedToken(_ value: String?, allowed: Set<String>, fallback: String) -> String {
+    let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if allowed.contains(text) { return text }
+    if let match = allowed.first(where: { $0.caseInsensitiveCompare(text) == .orderedSame }) {
+        return match
+    }
+    return fallback
+}
+
+private func dayOfMonth(_ value: Int?) -> Int? {
+    guard let value, (1...31).contains(value) else { return nil }
+    return value
+}
+
+private func validTax(_ value: String?) -> String? {
+    let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard ScheduleC.categories.contains(text) else { return nil }
+    return text
+}
+
+private func relationID(_ value: Any?) -> String? {
+    let object = value as? NSManagedObject
+    let id = (value as? UUID) ?? (object?.value(forKey: "id") as? UUID)
+    return id?.uuidString.lowercased()
+}
+
 private func compact(_ row: [String: Any?]) -> [String: Any] {
     var result: [String: Any] = [:]
     for (key, value) in row {
-        if let value { result[key] = value }
+        // Bulk upsert rejects the request unless every object has the same keys.
+        result[key] = value ?? NSNull()
     }
     return result
 }

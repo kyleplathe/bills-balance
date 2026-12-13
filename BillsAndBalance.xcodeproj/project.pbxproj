@@ -16,21 +16,12 @@
 		DE57A1042F08AA0002 /* StatementClearImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57A1032F08AA0002 /* StatementClearImportSheet.swift */; };
 		DE57B0012F08BB0001 /* TransactionCSVParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57B0022F08BB0001 /* TransactionCSVParser.swift */; };
 		DE57E0052F08EE0001 /* FeeParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57E0042F08EE0001 /* FeeParsing.swift */; };
-		DE72A2012FDC9A01004756CF /* AccountCurrencyPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE72A1012FDC9A01004756CF /* AccountCurrencyPreference.swift */; };
 		DE57F0012F09FF0001 /* LiveDateTimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57F0022F09FF0001 /* LiveDateTimeView.swift */; };
 		DE5E0D092FDC8C0A004756CF /* SupabaseSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D082FDC8C0A004756CF /* SupabaseSupport.swift */; };
-		E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100112FDC0001004756CF /* LedgerKind.swift */; };
-		E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100122FDC0001004756CF /* LedgerFields.swift */; };
-		E5E100232FDC0001004756CF /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100132FDC0001004756CF /* CloudSync.swift */; };
-		E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100142FDC0001004756CF /* CloudSyncViews.swift */; };
-		E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */; };
-		E5E100032FDC0001004756CF /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = E5E100022FDC0001004756CF /* Supabase */; };
 		DE5E0D0B2FDC8C24004756CF /* CoreDataConvenience.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D0A2FDC8C24004756CF /* CoreDataConvenience.swift */; };
 		DE61A2012FDC9101004756CF /* RecurrenceCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1012FDC9101004756CF /* RecurrenceCalculator.swift */; };
 		DE61A2022FDC9102004756CF /* DuplicateBillGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1022FDC9102004756CF /* DuplicateBillGuard.swift */; };
 		DE61A2032FDC9103004756CF /* BalanceMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1032FDC9103004756CF /* BalanceMath.swift */; };
-		DE69A2012FDC9F02004756CF /* LivingMeansInsight.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69A1012FDC9F01004756CF /* LivingMeansInsight.swift */; };
-		DE69A2022FDC9F04004756CF /* AutoPayShortfall.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69A1022FDC9F03004756CF /* AutoPayShortfall.swift */; };
 		DE61A2042FDC9104004756CF /* RelativeDateFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1042FDC9104004756CF /* RelativeDateFormatter.swift */; };
 		DE61A2052FDC9105004756CF /* AccountExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1052FDC9105004756CF /* AccountExport.swift */; };
 		DE61A2062FDC9106004756CF /* ProjectionPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1062FDC9106004756CF /* ProjectionPreferences.swift */; };
@@ -55,8 +46,11 @@
 		DE67A2022FDC9B04004756CF /* AppLegal.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE67A1022FDC9B03004756CF /* AppLegal.swift */; };
 		DE67A2032FDC9B06004756CF /* PrivacyPolicyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE67A1032FDC9B05004756CF /* PrivacyPolicyView.swift */; };
 		DE68A2012FDC9E02004756CF /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE68A1012FDC9E01004756CF /* Brand.swift */; };
+		DE69A2012FDC9F02004756CF /* LivingMeansInsight.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69A1012FDC9F01004756CF /* LivingMeansInsight.swift */; };
+		DE69A2022FDC9F04004756CF /* AutoPayShortfall.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69A1022FDC9F03004756CF /* AutoPayShortfall.swift */; };
 		DE71A2012FDC9912004756CF /* MoneyFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE71A1012FDC9911004756CF /* MoneyFormatting.swift */; };
 		DE71A2022FDC9914004756CF /* FormInputComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE71A1022FDC9913004756CF /* FormInputComponents.swift */; };
+		DE72A2012FDC9A01004756CF /* AccountCurrencyPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE72A1012FDC9A01004756CF /* AccountCurrencyPreference.swift */; };
 		DE7A5C6A2EC60BD700A67202 /* BitcoinPriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7A5C692EC60BD700A67202 /* BitcoinPriceService.swift */; };
 		DE7C83972EBAF76A00880E97 /* BillsAndBalanceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7C83942EBAF76A00880E97 /* BillsAndBalanceApp.swift */; };
 		DE7C83992EBAF76A00880E97 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7C83962EBAF76A00880E97 /* PersistenceController.swift */; };
@@ -84,6 +78,12 @@
 		DEF101132EDA57F10056A7A3 /* CreditCardManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF101112EDA57F10056A7A3 /* CreditCardManager.swift */; };
 		DF2001202EE2C5D1003006B1 /* PaycheckEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF20011E2EE2C5D1003006B1 /* PaycheckEditorSheet.swift */; };
 		DF2001212EE2C5D1003006B1 /* PaycheckViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF20011F2EE2C5D1003006B1 /* PaycheckViewModel.swift */; };
+		E5E100032FDC0001004756CF /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = E5E100022FDC0001004756CF /* Supabase */; };
+		E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100112FDC0001004756CF /* LedgerKind.swift */; };
+		E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100122FDC0001004756CF /* LedgerFields.swift */; };
+		E5E100232FDC0001004756CF /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100132FDC0001004756CF /* CloudSync.swift */; };
+		E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100142FDC0001004756CF /* CloudSyncViews.swift */; };
+		E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,13 +99,6 @@
 /* Begin PBXFileReference section */
 		A1234567890123456789012345678921 /* BillsAndBalance.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BillsAndBalance.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = BillsAndBalance.xcdatamodel; sourceTree = "<group>"; };
-		E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "BillsAndBalance 2.xcdatamodel"; sourceTree = "<group>"; };
-		E5E100312FDC0001004756CF /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Shared.xcconfig; sourceTree = "<group>"; };
-		E5E100112FDC0001004756CF /* LedgerKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerKind.swift; sourceTree = "<group>"; };
-		E5E100122FDC0001004756CF /* LedgerFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerFields.swift; sourceTree = "<group>"; };
-		E5E100132FDC0001004756CF /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
-		E5E100142FDC0001004756CF /* CloudSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncViews.swift; sourceTree = "<group>"; };
-		E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaxExpenseReportView.swift; sourceTree = "<group>"; };
 		DE546C272F04AEAE004F8E56 /* CategoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryManager.swift; sourceTree = "<group>"; };
 		DE546C2A2F04AEB00048E56 /* CategorySuggester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySuggester.swift; sourceTree = "<group>"; };
 		DE546C2C2F04AEC00048E56 /* ReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsView.swift; sourceTree = "<group>"; };
@@ -114,15 +107,12 @@
 		DE57A1032F08AA0002 /* StatementClearImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementClearImportSheet.swift; sourceTree = "<group>"; };
 		DE57B0022F08BB0001 /* TransactionCSVParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionCSVParser.swift; sourceTree = "<group>"; };
 		DE57E0042F08EE0001 /* FeeParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeeParsing.swift; sourceTree = "<group>"; };
-		DE72A1012FDC9A01004756CF /* AccountCurrencyPreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCurrencyPreference.swift; sourceTree = "<group>"; };
 		DE57F0022F09FF0001 /* LiveDateTimeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDateTimeView.swift; sourceTree = "<group>"; };
 		DE5E0D082FDC8C0A004756CF /* SupabaseSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseSupport.swift; sourceTree = "<group>"; };
 		DE5E0D0A2FDC8C24004756CF /* CoreDataConvenience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreDataConvenience.swift; sourceTree = "<group>"; };
 		DE61A1012FDC9101004756CF /* RecurrenceCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecurrenceCalculator.swift; sourceTree = "<group>"; };
 		DE61A1022FDC9102004756CF /* DuplicateBillGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateBillGuard.swift; sourceTree = "<group>"; };
 		DE61A1032FDC9103004756CF /* BalanceMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceMath.swift; sourceTree = "<group>"; };
-		DE69A1012FDC9F01004756CF /* LivingMeansInsight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivingMeansInsight.swift; sourceTree = "<group>"; };
-		DE69A1022FDC9F03004756CF /* AutoPayShortfall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoPayShortfall.swift; sourceTree = "<group>"; };
 		DE61A1042FDC9104004756CF /* RelativeDateFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelativeDateFormatter.swift; sourceTree = "<group>"; };
 		DE61A1052FDC9105004756CF /* AccountExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountExport.swift; sourceTree = "<group>"; };
 		DE61A1062FDC9106004756CF /* ProjectionPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectionPreferences.swift; sourceTree = "<group>"; };
@@ -149,8 +139,11 @@
 		DE67A1022FDC9B03004756CF /* AppLegal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLegal.swift; sourceTree = "<group>"; };
 		DE67A1032FDC9B05004756CF /* PrivacyPolicyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyPolicyView.swift; sourceTree = "<group>"; };
 		DE68A1012FDC9E01004756CF /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
+		DE69A1012FDC9F01004756CF /* LivingMeansInsight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivingMeansInsight.swift; sourceTree = "<group>"; };
+		DE69A1022FDC9F03004756CF /* AutoPayShortfall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoPayShortfall.swift; sourceTree = "<group>"; };
 		DE71A1012FDC9911004756CF /* MoneyFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyFormatting.swift; sourceTree = "<group>"; };
 		DE71A1022FDC9913004756CF /* FormInputComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormInputComponents.swift; sourceTree = "<group>"; };
+		DE72A1012FDC9A01004756CF /* AccountCurrencyPreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCurrencyPreference.swift; sourceTree = "<group>"; };
 		DE7A5C692EC60BD700A67202 /* BitcoinPriceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitcoinPriceService.swift; sourceTree = "<group>"; };
 		DE7C83942EBAF76A00880E97 /* BillsAndBalanceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillsAndBalanceApp.swift; sourceTree = "<group>"; };
 		DE7C83962EBAF76A00880E97 /* PersistenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
@@ -180,6 +173,13 @@
 		DEF101112EDA57F10056A7A3 /* CreditCardManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditCardManager.swift; sourceTree = "<group>"; };
 		DF20011E2EE2C5D1003006B1 /* PaycheckEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaycheckEditorSheet.swift; sourceTree = "<group>"; };
 		DF20011F2EE2C5D1003006B1 /* PaycheckViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaycheckViewModel.swift; sourceTree = "<group>"; };
+		E5E100112FDC0001004756CF /* LedgerKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerKind.swift; sourceTree = "<group>"; };
+		E5E100122FDC0001004756CF /* LedgerFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerFields.swift; sourceTree = "<group>"; };
+		E5E100132FDC0001004756CF /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		E5E100142FDC0001004756CF /* CloudSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncViews.swift; sourceTree = "<group>"; };
+		E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaxExpenseReportView.swift; sourceTree = "<group>"; };
+		E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "BillsAndBalance 2.xcdatamodel"; sourceTree = "<group>"; };
+		E5E100312FDC0001004756CF /* Config/Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Shared.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -245,7 +245,7 @@
 				E5E100132FDC0001004756CF /* CloudSync.swift */,
 				E5E100142FDC0001004756CF /* CloudSyncViews.swift */,
 				E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */,
-				E5E100312FDC0001004756CF /* Shared.xcconfig */,
+				E5E100312FDC0001004756CF /* Config/Shared.xcconfig */,
 				DE63A1032FDC9603004756CF /* BillBtcBacktest.swift */,
 				DE61A1042FDC9104004756CF /* RelativeDateFormatter.swift */,
 				DE61A1052FDC9105004756CF /* AccountExport.swift */,
@@ -447,12 +447,12 @@
 				Base,
 			);
 			mainGroup = A1234567890123456789012345678933;
-			productRefGroup = A1234567890123456789012345678934 /* Products */;
-			projectDirPath = "";
-			projectRoot = "";
 			packageReferences = (
 				E5E100012FDC0001004756CF /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
+			productRefGroup = A1234567890123456789012345678934 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
 			targets = (
 				A1234567890123456789012345678935 /* BillsAndBalance */,
 				DE61B1002FDC9200004756CF /* BillsAndBalanceTests */,
@@ -705,7 +705,7 @@
 		};
 		A1234567890123456789012345678943 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = E5E100312FDC0001004756CF /* Shared.xcconfig */;
+			baseConfigurationReference = E5E100312FDC0001004756CF /* Config/Shared.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -744,7 +744,7 @@
 		};
 		A1234567890123456789012345678944 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = E5E100312FDC0001004756CF /* Shared.xcconfig */;
+			baseConfigurationReference = E5E100312FDC0001004756CF /* Config/Shared.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -848,20 +848,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCVersionGroup section */
-		DE14BD572EBAFC87008476B5 /* BillsAndBalance.xcdatamodeld */ = {
-			isa = XCVersionGroup;
-			children = (
-				DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */,
-				E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */,
-			);
-			currentVersion = E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */;
-			path = BillsAndBalance.xcdatamodeld;
-			sourceTree = "<group>";
-			versionGroupType = wrapper.xcdatamodel;
-		};
-/* End XCVersionGroup section */
-
 /* Begin XCRemoteSwiftPackageReference section */
 		E5E100012FDC0001004756CF /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -880,6 +866,20 @@
 			productName = Supabase;
 		};
 /* End XCSwiftPackageProductDependency section */
+
+/* Begin XCVersionGroup section */
+		DE14BD572EBAFC87008476B5 /* BillsAndBalance.xcdatamodeld */ = {
+			isa = XCVersionGroup;
+			children = (
+				DE14BD582EBAFC87008476B5 /* BillsAndBalance.xcdatamodel */,
+				E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */,
+			);
+			currentVersion = E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */;
+			path = BillsAndBalance.xcdatamodeld;
+			sourceTree = "<group>";
+			versionGroupType = wrapper.xcdatamodel;
+		};
+/* End XCVersionGroup section */
 	};
 	rootObject = A1234567890123456789012345678939 /* Project object */;
 }

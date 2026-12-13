@@ -41,7 +41,8 @@ export async function resolveSession(env: Env, token: string): Promise<Session |
 }
 
 async function userHeaders(env: Env, userId: string): Promise<Headers> {
-  const jwt = await signUserJwt(env.SUPABASE_JWT_SECRET, userId)
+  const issuer = `${env.SUPABASE_URL.replace(/\/$/, "")}/auth/v1`
+  const jwt = await signUserJwt(env.SUPABASE_JWT_SECRET, userId, issuer)
   return new Headers({
     apikey: env.SUPABASE_ANON_KEY,
     Authorization: `Bearer ${jwt}`,
