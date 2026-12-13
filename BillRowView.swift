@@ -165,7 +165,7 @@ struct BillRowView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             } else {
-                Text("$\(bill.amount?.stringValue ?? "0")")
+                Text(MoneyFormatting.currencyString(bill.amount?.decimalValue ?? .zero))
                     .font(compact ? .subheadline.weight(.semibold) : .headline)
                     .foregroundColor(bill.isPaid ? .green : .primary)
                     .lineLimit(1)

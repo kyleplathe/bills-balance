@@ -32,24 +32,24 @@ struct PersistenceController {
         primaryAccount.id = UUID()
         primaryAccount.name = "Household Checking"
         primaryAccount.type = "checking"
-        primaryAccount.startingBalance = NSDecimalNumber(value: 2500.00)
+        primaryAccount.startingBalance = NSDecimalNumber(decimal: Decimal(string: "2500.00")!)
         primaryAccount.createdAt = Date()
         primaryAccount.updatedAt = Date()
         primaryAccount.order = 0
         
         let sampleBills = [
-            ("Rent", 1500.00, 1),
-            ("Electric", 120.50, 15),
-            ("Internet", 79.99, 20),
-            ("Phone", 45.00, 10),
-            ("Netflix", 15.99, 5)
+            ("Rent", "1500.00", 1),
+            ("Electric", "120.50", 15),
+            ("Internet", "79.99", 20),
+            ("Phone", "45.00", 10),
+            ("Netflix", "15.99", 5)
         ]
         
         for (name, amount, dayOffset) in sampleBills {
             let newBill = Bill(context: viewContext)
             newBill.id = UUID()
             newBill.name = name
-            newBill.amount = NSDecimalNumber(value: amount)
+            newBill.amount = NSDecimalNumber(decimal: Decimal(string: amount)!)
             newBill.dueDate = Calendar.current.date(byAdding: .day, value: dayOffset, to: Date())
             newBill.isPaid = false
             newBill.recurrenceType = "monthly"

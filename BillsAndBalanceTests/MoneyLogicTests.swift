@@ -112,6 +112,98 @@ final class MoneyFormattingTests: XCTestCase {
         XCTAssertEqual(MoneyFormatting.applyUSDCentsInput("12.34"), "12.34")
         XCTAssertEqual(MoneyFormatting.applyUSDCentsInput("$1,234.50"), "1,234.50")
     }
+
+    func testUSDDisplayRoundsBinaryArtifactsAndPadsCents() {
+        let cases: [(String, String)] = [
+            ("66.15000000000001", "$66.15"),
+            ("79.98999999999999", "$79.99"),
+            ("62.1", "$62.10"),
+            ("50.5", "$50.50"),
+            ("60", "$60.00"),
+            ("225", "$225.00"),
+            ("9.99", "$9.99"),
+            ("467.14", "$467.14"),
+            ("0", "$0.00"),
+            ("1234.5", "$1,234.50")
+        ]
+        for (raw, expected) in cases {
+            let value = Decimal(string: raw)!
+            let formatted = MoneyFormatting.currencyString(value)
+            XCTAssertEqual(formatted, expected, raw)
+            XCTAssertFalse(formatted.contains("000000"), formatted)
+            XCTAssertFalse(formatted.contains("999999"), formatted)
+        }
+    }
+
+    func testBTCAndSatsFormattingIgnoresUSDCentRounding() {
+        XCTAssertEqual(MoneyFormatting.displayString(forBTC: Decimal(1), displayFormat: "sats"), "100,000,000")
+        XCTAssertEqual(
+            MoneyFormatting.displayString(forBTC: Decimal(string: "0.00000001")!, displayFormat: "sats"),
+            "1"
+        )
+        XCTAssertEqual(
+            MoneyFormatting.displayString(forBTC: Decimal(string: "0.5")!, displayFormat: "bitcoin"),
+            "0.50"
+        )
+        XCTAssertEqual(MoneyFormatting.format(Decimal(string: "1.23456789")!, kind: .bitcoin), "1.23456789")
+        XCTAssertEqual(MoneyFormatting.format(Decimal(string: "0.00000001")!, kind: .bitcoin), "0.00000001")
+        // The same satoshi is not a USD cent.
+        XCTAssertEqual(MoneyFormatting.currencyString(Decimal(string: "0.00000001")!), "$0.00")
+    }
+
+    func testJSONNumbersLoseBinaryNoiseAndKeepSatoshiPrecision() throws {
+        let doubles: [(Double, String)] = [
+            (66.15, "66.15"),
+            (79.99, "79.99"),
+            (62.1, "62.1"),
+            (50.5, "50.5"),
+            (60, "60"),
+            (225, "225"),
+            (0.00000001, "0.00000001"),
+            (77226.48, "77226.48"),
+            (1.23456789, "1.23456789")
+        ]
+        for (value, expected) in doubles {
+            let decoded = try XCTUnwrap(MoneyFormatting.storageDecimal(fromJSON: value), String(value))
+            XCTAssertEqual(decoded, Decimal(string: expected), String(value))
+            XCTAssertEqual(MoneyFormatting.plainStorageString(decoded), expected, String(value))
+        }
+
+        let payload = #"{"tmobile":66.15,"apple":79.99,"crowd":62.1,"xcel":50.5,"whole":60,"sat":0.00000001,"zero":0,"one":1,"oneDollar":1.0,"flag":true}"#
+        let json = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as! [String: Any]
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["tmobile"]), Decimal(string: "66.15"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["apple"]), Decimal(string: "79.99"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["crowd"]), Decimal(string: "62.1"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["xcel"]), Decimal(string: "50.5"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["whole"]), Decimal(string: "60"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["sat"]), Decimal(string: "0.00000001"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["zero"]), Decimal(0))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["one"]), Decimal(1))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: json["oneDollar"]), Decimal(1))
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: json["flag"]))
+
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: "42.15"), Decimal(string: "42.15"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: "0.00382928"), Decimal(string: "0.00382928"))
+        XCTAssertEqual(MoneyFormatting.storageDecimal(fromJSON: " 77226.48 "), Decimal(string: "77226.48"))
+        XCTAssertEqual(
+            MoneyFormatting.storageDecimal(fromJSON: "66.15000000000001"),
+            Decimal(string: "66.15")
+        )
+        XCTAssertEqual(
+            MoneyFormatting.storageDecimal(fromJSON: "79.98999999999999"),
+            Decimal(string: "79.99")
+        )
+        XCTAssertEqual(
+            MoneyFormatting.currencyString(Decimal(string: "66.15000000000001")!),
+            "$66.15"
+        )
+
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: nil))
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: NSNull()))
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: true))
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: ""))
+        XCTAssertNil(MoneyFormatting.storageDecimal(fromJSON: "not-a-number"))
+    }
 }
 
 final class DuplicateBillGuardTests: XCTestCase {
