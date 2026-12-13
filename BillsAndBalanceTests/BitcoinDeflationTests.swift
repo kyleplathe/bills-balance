@@ -1,4 +1,5 @@
 import XCTest
+import CoreData
 @testable import BillsAndBalance
 
 final class BitcoinDeflationTests: XCTestCase {
@@ -333,4 +334,188 @@ final class BitcoinDeflationTests: XCTestCase {
             )
         }
     }
+}
+
+@MainActor
+final class UsdBtcReportLoadTests: XCTestCase {
+    private var persistence: PersistenceController!
+    private var viewModel: ReportsViewModel?
+    private var restorePrices: (() -> Void)?
+
+    override func setUp() async throws {
+        persistence = PersistenceController(inMemory: true)
+        restorePrices = BitcoinPriceService.shared.isolateHistoricalCacheForTesting()
+    }
+
+    override func tearDown() async throws {
+        viewModel = nil
+        restorePrices?()
+        restorePrices = nil
+        persistence = nil
+    }
+
+    func testLoadUsdBtcReportIncludesFlaggedBillsWithEmptyPriceCache() async throws {
+        let context = persistence.container.viewContext
+        let wallet = Account(context: context)
+        wallet.id = UUID()
+        wallet.name = "Strike"
+        wallet.type = "digital wallet"
+        wallet.currencyCode = "BTC"
+        wallet.isHiddenFlag = false
+        wallet.createdAt = Date()
+        wallet.updatedAt = Date()
+
+        let bills = [
+            makeBill(name: "Mortgage", amount: "787.67", due: date(2027, 1, 1), category: "Housing", account: wallet),
+            makeBill(name: "HOA Dues", amount: "467.14", due: date(2027, 1, 1), category: "Housing", account: wallet),
+            makeBill(name: "Xcel Energy", amount: "50.5", due: date(2027, 1, 18), category: "Utilities", account: wallet)
+        ]
+        let billsByName = Dictionary(uniqueKeysWithValues: bills.map { ($0.name ?? "", $0) })
+        for row in Self.realSpendRows {
+            let entry = LedgerEntry(context: context)
+            entry.id = UUID()
+            entry.title = row.title
+            entry.date = date(row.year, row.month, row.day)
+            entry.account = wallet
+            entry.category = row.category
+            entry.isCredit = false
+            entry.storedKind = LedgerKind.spend
+            entry.sourceValue = row.source
+            entry.usdAmount = NSDecimalNumber(decimal: Decimal(string: row.usd)!)
+            entry.btcAmount = NSDecimalNumber(decimal: Decimal(string: row.btc)!)
+            entry.btcPriceAtTransaction = NSDecimalNumber(decimal: Decimal(string: row.price)!)
+            entry.createdAt = Date()
+            entry.updatedAt = Date()
+            if row.linked {
+                entry.bill = billsByName[row.bill]
+            }
+        }
+        XCTAssertEqual(BitcoinPriceService.shared.cachedHistoricalDayCount, 0)
+
+        viewModel = ReportsViewModel(context: context, bitcoinPriceService: BitcoinPriceService.shared)
+        await viewModel?.loadUsdBtcReport()
+
+        let report = try XCTUnwrap(viewModel?.usdBtcReport)
+        XCTAssertEqual(Set(report.bills.map(\.name)), ["HOA Dues", "Mortgage", "Xcel Energy"])
+
+        let now = Date()
+        let december = date(2026, 12, 1)
+        let lookbackStart = calendar.date(byAdding: .month, value: -BillBtcBacktest.maxSliderLookbackMonths, to: now)!
+        if december >= lookbackStart && december <= now {
+            let xcel = try XCTUnwrap(report.bills.first { $0.name == "Xcel Energy" })
+            XCTAssertTrue(xcel.months.contains { point in
+                calendar.isDate(point.month, equalTo: december, toGranularity: .month) && !point.isEstimate
+            })
+        }
+    }
+
+    private var calendar: Calendar { Calendar.current }
+
+    private func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+    }
+
+    private func makeBill(name: String, amount: String, due: Date, category: String, account: Account) -> Bill {
+        let bill = Bill(context: persistence.container.viewContext)
+        bill.id = UUID()
+        bill.name = name
+        bill.amount = NSDecimalNumber(decimal: Decimal(string: amount)!)
+        bill.dueDate = due
+        bill.category = category
+        bill.trackInBitcoinFlag = true
+        bill.recurrenceType = "monthly"
+        bill.recurrenceInterval = 1
+        bill.seriesId = UUID()
+        bill.account = account
+        bill.createdAt = Date()
+        bill.updatedAt = Date()
+        return bill
+    }
+
+    private struct SpendRow {
+        var year: Int
+        var month: Int
+        var day: Int
+        var title: String
+        var usd: String
+        var btc: String
+        var price: String
+        var category: String
+        var source: String
+        var bill: String
+        var linked: Bool
+    }
+
+    /// Strike spend rows for the three bills flagged Track in Bitcoin.
+    private static let realSpendRows: [SpendRow] = [
+        SpendRow(year: 2025, month: 1, day: 3, title: "HOA Dues", usd: "365.84", btc: "0.00382928", price: "96297.48", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 1, day: 3, title: "Mortgage", usd: "750.34", btc: "0.007859100000000001", price: "96233.67", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 1, day: 8, title: "XCEL ENERGY-MN", usd: "39.66", btc: "0.00041938", price: "95331.2", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 2, day: 4, title: "Mortgage", usd: "750.34", btc: "0.00762875", price: "99139.44", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 2, day: 4, title: "HOA Dues", usd: "445.89", btc: "0.00456748", price: "98399.99000000001", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 2, day: 7, title: "XCEL ENERGY-MN", usd: "40.9", btc: "0.00042536", price: "96929.66", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 3, day: 4, title: "HOA Dues", usd: "445.89", btc: "0.00537556", price: "83608.03", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 3, day: 4, title: "Mortgage", usd: "750.34", btc: "0.00900808", price: "83959.07000000001", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 3, day: 10, title: "XCEL ENERGY-MN", usd: "46.94", btc: "0.00057631", price: "82091.24000000001", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 4, day: 2, title: "HOA Dues", usd: "448.18", btc: "0.00534378", price: "84537.53999999999", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 4, day: 2, title: "Mortgage", usd: "750.34", btc: "0.0089607", price: "84403", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 4, day: 9, title: "XCEL ENERGY-MN", usd: "43.5", btc: "0.00056865", price: "77112.46000000001", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 5, day: 2, title: "HOA Dues", usd: "448.18", btc: "0.00465591", price: "97027.22", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 5, day: 2, title: "Mortgage", usd: "750.34", btc: "0.007829819999999999", price: "96593.53999999999", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 5, day: 8, title: "XCEL ENERGY-MN", usd: "40.03", btc: "0.00040773", price: "98962.55", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 6, day: 3, title: "Mortgage", usd: "750.34", btc: "0.00719097", price: "105174.96", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 6, day: 3, title: "HOA Dues", usd: "448.18", btc: "0.00429148", price: "105266.71", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 6, day: 9, title: "XCEL ENERGY-MN", usd: "48.15", btc: "0.00045999", price: "105502.29", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 7, day: 2, title: "HOA Dues", usd: "448.18", btc: "0.00425397", price: "106194.92", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 7, day: 2, title: "Mortgage", usd: "750.34", btc: "0.00710827", price: "106398.6", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 7, day: 9, title: "XCEL ENERGY-MN", usd: "91.87", btc: "0.00085173", price: "108719.9", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 8, day: 4, title: "HOA Dues", usd: "448.18", btc: "0.00396027", price: "114070.51", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 8, day: 4, title: "Mortgage", usd: "750.34", btc: "0.00662705", price: "114124.69", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 8, day: 7, title: "XCEL ENERGY-MN", usd: "112.56", btc: "0.00099172", price: "114407.29", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 9, day: 3, title: "HOA Dues", usd: "448.18", btc: "0.00407323", price: "110907.07", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 9, day: 3, title: "Mortgage", usd: "750.34", btc: "0.00682184", price: "110865.98", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 9, day: 8, title: "XCEL ENERGY-MN", usd: "101.62", btc: "0.00092451", price: "110793.83", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 10, day: 2, title: "Mortgage", usd: "787.67", btc: "0.00670308", price: "118444.06", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 10, day: 2, title: "HOA Dues", usd: "448.18", btc: "0.00381552", price: "118398.02", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 10, day: 14, title: "XCEL ENERGY-MN", usd: "68.43000000000001", btc: "0.00061538", price: "112077.09", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 11, day: 4, title: "Mortgage", usd: "787.67", btc: "0.00760601", price: "104383.24", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 11, day: 4, title: "HOA Dues", usd: "448.18", btc: "0.00424612", price: "106391.25", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 11, day: 13, title: "XCEL ENERGY-MN", usd: "48.05", btc: "0.00047217", price: "102568.99", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2025, month: 12, day: 2, title: "HOA Dues", usd: "448.18", btc: "0.00520411", price: "86806.39", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2025, month: 12, day: 2, title: "Mortgage", usd: "787.67", btc: "0.00913741", price: "86888.95", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2025, month: 12, day: 15, title: "XCEL ENERGY-MN", usd: "49.56", btc: "0.00055746", price: "89602.84", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 1, day: 5, title: "Mortgage", usd: "787.67", btc: "0.00860728", price: "92240.52", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 1, day: 5, title: "HOA Dues", usd: "467.14", btc: "0.00509959", price: "92332.91", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 1, day: 15, title: "XCEL ENERGY-MN", usd: "53.49", btc: "0.00056063", price: "96177.51", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 2, day: 3, title: "Mortgage", usd: "782.53", btc: "0.01007615", price: "78279.9", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 2, day: 3, title: "HOA Dues", usd: "467.14", btc: "0.0059894", price: "78615.55", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 2, day: 17, title: "XCEL ENERGY-MN", usd: "53.32", btc: "0.00078744", price: "68246.47", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 3, day: 3, title: "Mortgage", usd: "787.67", btc: "0.01169708", price: "67875.06", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 3, day: 3, title: "HOA Dues", usd: "467.14", btc: "0.00689806", price: "68259.77", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 3, day: 18, title: "XCEL ENERGY-MN", usd: "60.85", btc: "0.00082668", price: "74192.81", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 4, day: 2, title: "HOA Dues", usd: "467.14", btc: "0.00708034", price: "66566.3", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 4, day: 2, title: "Mortgage", usd: "787.67", btc: "0.01194674", price: "66537.50999999999", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 4, day: 27, title: "XCEL ENERGY-MN", usd: "55.48", btc: "0.00072926", price: "76762.75", category: "Utilities", source: "csv", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 5, day: 4, title: "HOA Dues", usd: "467.14", btc: "0.00585794", price: "80471.56", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 5, day: 4, title: "Mortgage", usd: "787.67", btc: "0.009881879999999999", price: "80424.21000000001", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 6, day: 2, title: "HOA Dues", usd: "467.14", btc: "0.0067304", price: "70027.83", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 6, day: 2, title: "Mortgage", usd: "787.67", btc: "0.01125004", price: "70639.1", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 6, day: 17, title: "XCEL ENERGY-MN", usd: "64.17", btc: "0.0009885600000000001", price: "65494.67", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 7, day: 2, title: "HOA Dues", usd: "467.14", btc: "0.007856119999999999", price: "59995.26", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 7, day: 2, title: "Mortgage", usd: "787.67", btc: "0.01312274", price: "60562.05", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 8, day: 3, title: "XCEL ENERGY-MN", usd: "122.95", btc: "0.00198232", price: "62578.19", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 8, day: 4, title: "HOA Dues", usd: "467.14", btc: "0.00741475", price: "63566.63", category: "Housing", source: "manual", bill: "HOA Dues", linked: false),
+        SpendRow(year: 2026, month: 8, day: 11, title: "Mortgage", usd: "787.67", btc: "0.0124919", price: "63620.43", category: "Housing", source: "csv", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 8, day: 24, title: "XCEL ENERGY-MN", usd: "146.06", btc: "0.00190906", price: "77194.64999999999", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: false),
+        SpendRow(year: 2026, month: 9, day: 1, title: "HOA Dues", usd: "471.33", btc: "0.0061003", price: "77263.41", category: "Housing", source: "manual", bill: "HOA Dues", linked: true),
+        SpendRow(year: 2026, month: 9, day: 1, title: "Mortgage", usd: "794.74", btc: "0.0102538", price: "77506.88", category: "Housing", source: "manual", bill: "Mortgage", linked: true),
+        SpendRow(year: 2026, month: 9, day: 25, title: "Xcel Energy", usd: "255.97", btc: "0.00304696", price: "84008.32000000001", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: true),
+        SpendRow(year: 2026, month: 10, day: 2, title: "Mortgage", usd: "787.67", btc: "0.00931274", price: "85357.52", category: "Housing", source: "manual", bill: "Mortgage", linked: false),
+        SpendRow(year: 2026, month: 11, day: 2, title: "HOA Dues", usd: "467.14", btc: "0.00615965", price: "76518.96000000001", category: "Housing", source: "csv", bill: "HOA Dues", linked: true),
+        SpendRow(year: 2026, month: 11, day: 2, title: "Mortgage", usd: "787.67", btc: "0.01042627", price: "76224.77", category: "Housing", source: "csv", bill: "Mortgage", linked: true),
+        SpendRow(year: 2026, month: 11, day: 17, title: "XCEL ENERGY-MN", usd: "50.41", btc: "0.00078792", price: "64549.7", category: "Utilities", source: "csv", bill: "Xcel Energy", linked: true),
+        SpendRow(year: 2026, month: 11, day: 25, title: "HOA Dues", usd: "467.14", btc: "0.007794500433825", price: "59932", category: "Housing", source: "manual", bill: "HOA Dues", linked: true),
+        SpendRow(year: 2026, month: 11, day: 25, title: "Mortgage", usd: "787.67", btc: "0.013142728425549", price: "59932", category: "Housing", source: "manual", bill: "Mortgage", linked: true),
+        SpendRow(year: 2026, month: 12, day: 11, title: "Xcel Energy", usd: "50.5", btc: "0.00107772418797217", price: "46858", category: "Utilities", source: "manual", bill: "Xcel Energy", linked: true)
+    ]
 }

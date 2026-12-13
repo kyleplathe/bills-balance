@@ -27,6 +27,11 @@ class BitcoinPriceService: ObservableObject {
     private let cacheDateKey = "btcToUsdRateDate"
     private let refreshInterval: TimeInterval = 180
     private var isActive = false
+    private let historicalFetchLock = NSLock()
+    private var historicalFetchTask: Task<Void, Never>?
+    private var historicalCacheGeneration = 0
+    private var memoryPrices: [String: Double]?
+    private var memoryDates: [Date] = []
 
     private init() {
         loadCachedRate()
@@ -140,23 +145,110 @@ class BitcoinPriceService: ObservableObject {
 
     private static let historicalCacheKey = "btcHistoricalDailyPrices"
     private static let historicalFetchedKey = "btcHistoricalDailyPricesFetchedAt"
+    private static let historicalFailureKey = "btcHistoricalDailyPricesFailedAt"
+    private static let historicalSuccessInterval: TimeInterval = 86_400
+    private static let historicalFailureBackoff: TimeInterval = 60 * 60
+    private static let historicalNearestGap: TimeInterval = 45 * 24 * 60 * 60
 
-    private var historicalDayFormatter: DateFormatter {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        f.dateFormat = "yyyy-MM-dd"
-        return f
+    /// Shared UTC day key. Touch only while holding `historicalFetchLock` — DateFormatter is not thread-safe.
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    var cachedHistoricalDayCount: Int {
+        historicalFetchLock.lock()
+        defer { historicalFetchLock.unlock() }
+        return loadHistoricalCacheUnlocked().count
+    }
+
+    /// Clears the in-memory and UserDefaults price cache for a test, then restores the previous cache.
+    func isolateHistoricalCacheForTesting() -> () -> Void {
+        historicalFetchLock.lock()
+        let prices = loadHistoricalCacheUnlocked()
+        let fetchedAt = UserDefaults.standard.object(forKey: Self.historicalFetchedKey) as? Date
+        let failedAt = UserDefaults.standard.object(forKey: Self.historicalFailureKey) as? Date
+        historicalCacheGeneration += 1
+        let inFlight = historicalFetchTask
+        historicalFetchTask = nil
+        setMemoryPricesUnlocked([:])
+        UserDefaults.standard.removeObject(forKey: Self.historicalCacheKey)
+        UserDefaults.standard.removeObject(forKey: Self.historicalFetchedKey)
+        UserDefaults.standard.removeObject(forKey: Self.historicalFailureKey)
+        historicalFetchLock.unlock()
+        inFlight?.cancel()
+        historicalPricesAvailable = false
+
+        return { [weak self] in
+            guard let self else { return }
+            self.historicalFetchLock.lock()
+            self.historicalCacheGeneration += 1
+            let inFlight = self.historicalFetchTask
+            self.historicalFetchTask = nil
+            self.setMemoryPricesUnlocked(prices)
+            if prices.isEmpty {
+                UserDefaults.standard.removeObject(forKey: Self.historicalCacheKey)
+            } else {
+                UserDefaults.standard.set(prices, forKey: Self.historicalCacheKey)
+            }
+            if let fetchedAt {
+                UserDefaults.standard.set(fetchedAt, forKey: Self.historicalFetchedKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.historicalFetchedKey)
+            }
+            if let failedAt {
+                UserDefaults.standard.set(failedAt, forKey: Self.historicalFailureKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.historicalFailureKey)
+            }
+            self.historicalFetchLock.unlock()
+            inFlight?.cancel()
+            self.historicalPricesAvailable = !prices.isEmpty
+        }
     }
 
     private func loadHistoricalCache() -> [String: Double] {
-        UserDefaults.standard.dictionary(forKey: Self.historicalCacheKey) as? [String: Double] ?? [:]
+        historicalFetchLock.lock()
+        defer { historicalFetchLock.unlock() }
+        return loadHistoricalCacheUnlocked()
     }
 
-    private func saveHistoricalCache(_ prices: [String: Double]) {
+    private func loadHistoricalCacheUnlocked() -> [String: Double] {
+        if let memoryPrices { return memoryPrices }
+        let stored = UserDefaults.standard.dictionary(forKey: Self.historicalCacheKey) as? [String: Double] ?? [:]
+        setMemoryPricesUnlocked(stored)
+        return stored
+    }
+
+    private func setMemoryPricesUnlocked(_ prices: [String: Double]) {
+        memoryPrices = prices
+        memoryDates = prices.keys.compactMap { Self.dayFormatter.date(from: $0) }.sorted()
+    }
+
+    private func storeHistoricalCacheUnlocked(_ prices: [String: Double]) {
+        setMemoryPricesUnlocked(prices)
         UserDefaults.standard.set(prices, forKey: Self.historicalCacheKey)
-        UserDefaults.standard.set(Date(), forKey: Self.historicalFetchedKey)
+    }
+
+    /// Nearest cached day on or before `day`. `memoryDates` is kept sorted.
+    private func nearestCachedDayUnlocked(onOrBefore day: Date) -> Date? {
+        let dates = memoryDates
+        var low = 0
+        var high = dates.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if dates[mid] <= day {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        guard low > 0 else { return nil }
+        return dates[low - 1]
     }
 
     /// USD price on `date`'s UTC day, or a nearby earlier cached day (not a later year).
@@ -165,73 +257,150 @@ class BitcoinPriceService: ObservableObject {
         var utcCal = calendar
         utcCal.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
         let day = utcCal.startOfDay(for: date)
-        let cache = loadHistoricalCache()
-        let formatter = historicalDayFormatter
-        let key = formatter.string(from: day)
+        historicalFetchLock.lock()
+        defer { historicalFetchLock.unlock() }
+        let cache = loadHistoricalCacheUnlocked()
+        let key = Self.dayFormatter.string(from: day)
         if let value = cache[key], value > 0 {
             return Decimal(value)
         }
-        let sorted = cache.keys.compactMap { formatter.date(from: $0) }.sorted()
-        let maxGap: TimeInterval = 45 * 24 * 60 * 60
-        if let prior = sorted.last(where: { $0 <= day }),
-           day.timeIntervalSince(prior) <= maxGap,
-           let value = cache[formatter.string(from: prior)], value > 0 {
-            return Decimal(value)
+        guard let prior = nearestCachedDayUnlocked(onOrBefore: day),
+              day.timeIntervalSince(prior) <= Self.historicalNearestGap,
+              let value = cache[Self.dayFormatter.string(from: prior)], value > 0 else {
+            return nil
         }
-        return nil
+        return Decimal(value)
     }
 
     func ensureHistoricalPrices(from start: Date, to end: Date = Date()) async {
-        let cache = loadHistoricalCache()
-        let formatter = historicalDayFormatter
+        let task: Task<Void, Never> = historicalFetchLock.withLock {
+            if let historicalFetchTask { return historicalFetchTask }
+            let generation = historicalCacheGeneration
+            let created = Task { [weak self] in
+                guard let self else { return }
+                await self.performEnsureHistoricalPrices(from: start, to: end, generation: generation)
+            }
+            historicalFetchTask = created
+            return created
+        }
+        await task.value
+        historicalFetchLock.withLock {
+            if historicalFetchTask == task {
+                historicalFetchTask = nil
+            }
+        }
+    }
+
+    private func performEnsureHistoricalPrices(from start: Date, to end: Date, generation: Int) async {
+        let decision = historicalFetchLock.withLock { fetchDecisionUnlocked(from: start, to: end, generation: generation) }
+        let cache: [String: Double]
+        let startDay: Date
+        let endDay: Date
+        switch decision {
+        case .skip(let available):
+            await publishHistoricalAvailability(available)
+            return
+        case .fetch(let snapshot, let fetchStart, let fetchEnd):
+            cache = snapshot
+            startDay = fetchStart
+            endDay = fetchEnd
+        }
+        guard !Task.isCancelled else { return }
+
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
-        let startDay = utcCal.startOfDay(for: start)
-        let endDay = utcCal.startOfDay(for: end)
-        let cachedDays = cache.keys.compactMap { formatter.date(from: $0) }.sorted()
-        let earliest = cachedDays.first
-        var missing = cache.isEmpty
-        if let earliest, earliest > utcCal.date(byAdding: .day, value: 45, to: startDay) ?? startDay {
-            missing = true
-        }
-        var cursor = startDay
-        while !missing, cursor <= endDay {
-            if cache[formatter.string(from: cursor)] == nil {
-                missing = true
-                break
-            }
-            guard let next = utcCal.date(byAdding: .day, value: 30, to: cursor) else { break }
-            cursor = next
-        }
-        let lastFetch = UserDefaults.standard.object(forKey: Self.historicalFetchedKey) as? Date
-        let cacheStale = lastFetch == nil || Date().timeIntervalSince(lastFetch!) > 86_400
-        guard missing || cacheStale else {
-            await publishHistoricalAvailability(!cache.isEmpty)
-            return
-        }
-
         let historyFloor = CoinbaseExchangeClient.historyFloor
         let fetchStart = max(historyFloor, startDay)
         let coinbase = await CoinbaseExchangeClient.fetchDailyCloses(from: fetchStart, to: endDay)
-        var merged = cache
-        for (day, price) in coinbase.candles {
-            merged[formatter.string(from: utcCal.startOfDay(for: day))] = (price as NSDecimalNumber).doubleValue
-        }
+        guard !Task.isCancelled else { return }
+        var incoming: [(Date, Double)] = coinbase.candles.map { ($0.0, ($0.1 as NSDecimalNumber).doubleValue) }
+        let failed = coinbase.failure != nil
         if let failure = coinbase.failure {
             logHistoricalFailure("Coinbase BTC-USD candles: \(failure)")
             do {
                 let recent = try await CoinGeckoClient.fetchBitcoinMarketChart(days: 365)
-                for (day, price) in recent {
-                    merged[formatter.string(from: utcCal.startOfDay(for: day))] = (price as NSDecimalNumber).doubleValue
-                }
+                incoming.append(contentsOf: recent.map { ($0.0, ($0.1 as NSDecimalNumber).doubleValue) })
             } catch {
                 logHistoricalFailure("CoinGecko 365-day fallback: \(error.localizedDescription)")
             }
         }
-        if merged != cache {
-            saveHistoricalCache(merged)
+        guard !Task.isCancelled else { return }
+
+        let available = historicalFetchLock.withLock { () -> Bool in
+            guard generation == historicalCacheGeneration else { return !loadHistoricalCacheUnlocked().isEmpty }
+            var merged = cache
+            for (day, price) in incoming {
+                merged[Self.dayFormatter.string(from: utcCal.startOfDay(for: day))] = price
+            }
+            if merged != cache {
+                storeHistoricalCacheUnlocked(merged)
+            }
+            let now = Date()
+            UserDefaults.standard.set(now, forKey: Self.historicalFetchedKey)
+            if failed {
+                UserDefaults.standard.set(now, forKey: Self.historicalFailureKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.historicalFailureKey)
+            }
+            return !merged.isEmpty
         }
-        await publishHistoricalAvailability(!merged.isEmpty)
+        await publishHistoricalAvailability(available)
+    }
+
+    private enum HistoricalFetchDecision {
+        case skip(Bool)
+        case fetch([String: Double], Date, Date)
+    }
+
+    /// Call with `historicalFetchLock` held.
+    private func fetchDecisionUnlocked(from start: Date, to end: Date, generation: Int) -> HistoricalFetchDecision {
+        let cache = loadHistoricalCacheUnlocked()
+        let available = !cache.isEmpty
+        guard generation == historicalCacheGeneration else { return .skip(available) }
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let startDay = utcCal.startOfDay(for: start)
+        let endDay = utcCal.startOfDay(for: end)
+        let now = Date()
+        if let failedAt = UserDefaults.standard.object(forKey: Self.historicalFailureKey) as? Date,
+           now.timeIntervalSince(failedAt) < Self.historicalFailureBackoff {
+            return .skip(available)
+        }
+        let lastFetch = UserDefaults.standard.object(forKey: Self.historicalFetchedKey) as? Date
+        let failed = UserDefaults.standard.object(forKey: Self.historicalFailureKey) as? Date != nil
+        // A finished success is fresh for a day, including when the cache did not change.
+        // Gap-scan misses must not start another full-history download on the next report load.
+        if !failed, let lastFetch, now.timeIntervalSince(lastFetch) <= Self.historicalSuccessInterval {
+            return .skip(available)
+        }
+        let missing = historicalRangeIsMissingUnlocked(cache, from: startDay, to: endDay, calendar: utcCal)
+        let cacheStale = lastFetch.map { now.timeIntervalSince($0) > Self.historicalSuccessInterval } ?? true
+        guard missing || cacheStale || failed else { return .skip(available) }
+        return .fetch(cache, startDay, endDay)
+    }
+
+    /// Call with `historicalFetchLock` held. `memoryDates` matches `cache`.
+    private func historicalRangeIsMissingUnlocked(
+        _ cache: [String: Double],
+        from startDay: Date,
+        to endDay: Date,
+        calendar: Calendar
+    ) -> Bool {
+        if cache.isEmpty { return true }
+        if let earliest = memoryDates.first,
+           earliest > calendar.date(byAdding: .day, value: 45, to: startDay) ?? startDay {
+            return true
+        }
+        var cursor = startDay
+        while cursor <= endDay {
+            if cache[Self.dayFormatter.string(from: cursor)] == nil {
+                return true
+            }
+            guard let next = calendar.date(byAdding: .day, value: 30, to: cursor) else { break }
+            cursor = next
+        }
+        return false
     }
 
     private func logHistoricalFailure(_ message: String) {

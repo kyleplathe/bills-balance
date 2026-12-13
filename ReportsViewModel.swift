@@ -7,6 +7,7 @@
 
 import Foundation
 import CoreData
+import os
 
 // MARK: - Report Data Types
 
@@ -272,6 +273,8 @@ final class ReportsViewModel: ObservableObject {
     private let calendar = Calendar.current
     private var creditCardManager: CreditCardManager?
     private var cloudSyncObserver: NSObjectProtocol?
+    private var usdBtcHistoricalRefresh: Task<Void, Never>?
+    private let bitcoinDeflationLog = Logger(subsystem: "BillsAndBalance", category: "BitcoinDeflation")
 
     init(context: NSManagedObjectContext, bitcoinPriceService: BitcoinPriceService, creditCardManager: CreditCardManager? = nil) {
         self.context = context
@@ -306,6 +309,7 @@ final class ReportsViewModel: ObservableObject {
     }
 
     deinit {
+        usdBtcHistoricalRefresh?.cancel()
         if let cloudSyncObserver {
             NotificationCenter.default.removeObserver(cloudSyncObserver)
         }
@@ -930,14 +934,25 @@ final class ReportsViewModel: ObservableObject {
         usdBtcIsLoading = true
         errorMessage = nil
         defer { usdBtcIsLoading = false }
+        publishUsdBtcReport(schedulePriceRefresh: true)
+    }
+
+    /// Builds the report from stored sats, `btc_price_at_transaction`, and whatever daily prices are already cached.
+    /// Historical download runs after the first publish so the chart is not blocked on Coinbase.
+    private func publishUsdBtcReport(schedulePriceRefresh: Bool) {
+        guard hasActiveBitcoinDigitalWallet else {
+            usdBtcReport = nil
+            usdBtcAvailableBillNames = []
+            usdBtcEasterEggEligible = false
+            return
+        }
         let now = Date()
         let lookbackMonths = BillBtcBacktest.maxSliderLookbackMonths
         let start = calendar.date(byAdding: .month, value: -lookbackMonths, to: now)!
         let startOfStart = calendar.date(from: calendar.dateComponents([.year, .month], from: start))!
-        await bitcoinPriceService.ensureHistoricalPrices(from: startOfStart, to: now)
         let currentPrice = bitcoinPriceService.btcToUsdRate
-
-        let rangeEnd = calendar.date(byAdding: .month, value: lookbackMonths, to: startOfStart) ?? now
+        let currentMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        let rangeEnd = calendar.date(byAdding: .month, value: 1, to: currentMonthStart) ?? now
         let allEntries = fetchEntries(from: startOfStart, to: rangeEnd)
         let candidates: [BillBtcBacktest.LedgerCandidate] = allEntries.compactMap { entry in
             guard let account = entry.account, !account.isHiddenFlag, let date = entry.date else { return nil }
@@ -965,14 +980,25 @@ final class ReportsViewModel: ObservableObject {
             )
         }
 
+        let allTemplates = trackedBillTemplates()
+        let flaggedCount = allTemplates.filter(\.trackInBitcoin).count
         let templates = BillBtcBacktest.bitcoinPaidTemplates(
-            from: trackedBillTemplates(),
+            from: allTemplates,
             candidates: candidates
         )
         guard !templates.isEmpty else {
             usdBtcAvailableBillNames = []
             usdBtcEasterEggEligible = false
             usdBtcReport = nil
+            logEmptyBitcoinDeflationReport(
+                templates: allTemplates.count,
+                flagged: flaggedCount,
+                candidates: candidates.count,
+                matchedActuals: 0
+            )
+            if schedulePriceRefresh {
+                scheduleUsdBtcHistoricalRefresh(from: startOfStart, to: now)
+            }
             return
         }
 
@@ -981,6 +1007,7 @@ final class ReportsViewModel: ObservableObject {
         var billUsd = Array(repeating: Decimal(0), count: templates.count)
         var billBtcAt = Array(repeating: Decimal(0), count: templates.count)
         var billBtcNow = Array(repeating: Decimal(0), count: templates.count)
+        var matchedActuals = 0
 
         for offset in 0..<lookbackMonths {
             guard let m = calendar.date(byAdding: .month, value: offset, to: startOfStart) else { continue }
@@ -1004,6 +1031,7 @@ final class ReportsViewModel: ObservableObject {
                 if let matchIdx {
                     used.insert(matchIdx)
                     actual = btcCandidates[matchIdx]
+                    matchedActuals += 1
                 } else {
                     actual = nil
                 }
@@ -1108,6 +1136,35 @@ final class ReportsViewModel: ObservableObject {
         )
         usdBtcEasterEggEligible = !full.bills.isEmpty
         usdBtcReport = full.bills.isEmpty ? nil : full
+        if full.bills.isEmpty {
+            logEmptyBitcoinDeflationReport(
+                templates: allTemplates.count,
+                flagged: flaggedCount,
+                candidates: candidates.count,
+                matchedActuals: matchedActuals
+            )
+        }
+        if schedulePriceRefresh {
+            scheduleUsdBtcHistoricalRefresh(from: startOfStart, to: now)
+        }
+    }
+
+    private func scheduleUsdBtcHistoricalRefresh(from start: Date, to end: Date) {
+        usdBtcHistoricalRefresh?.cancel()
+        let priceService = bitcoinPriceService
+        usdBtcHistoricalRefresh = Task.detached { [weak self] in
+            await priceService.ensureHistoricalPrices(from: start, to: end)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard !Task.isCancelled, let self else { return }
+                self.publishUsdBtcReport(schedulePriceRefresh: false)
+            }
+        }
+    }
+
+    private func logEmptyBitcoinDeflationReport(templates: Int, flagged: Int, candidates: Int, matchedActuals: Int) {
+        let cachedPriceDays = bitcoinPriceService.cachedHistoricalDayCount
+        bitcoinDeflationLog.error("Bitcoin deflation report empty templateCount=\(templates, privacy: .public) flaggedCount=\(flagged, privacy: .public) candidateCount=\(candidates, privacy: .public) matchedActualCount=\(matchedActuals, privacy: .public) cachedPriceDayCount=\(cachedPriceDays, privacy: .public)")
     }
 
     func filteredUsdBtcReport(_ full: UsdBtcReportData) -> UsdBtcReportData {
