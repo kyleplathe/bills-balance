@@ -355,4 +355,54 @@ final class CloudSyncApplyTests: XCTestCase {
         XCTAssertEqual(try context.fetch(request).first?.title, "Posted paycheck")
         XCTAssertEqual(try context.fetch(request).count, 1)
     }
+
+    func testPullDecodesJSONNumbersWithoutBinaryNoise() throws {
+        let billID = UUID()
+        let payload = """
+        {"id":"\(billID.uuidString)","name":"T-Mobile","amount":66.15,"due_date":"2026-12-28T00:00:00Z","is_paid":false,"auto_pay":true,"recurrence_type":"monthly","recurrence_interval":1,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-13T00:31:27.896532+00:00"}
+        """
+        let row = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as! [String: Any]
+        try CloudSyncService.shared.applyRemoteRow(row, entityName: "Bill", context: context)
+        try context.save()
+
+        let bills = try context.fetch(NSFetchRequest<Bill>(entityName: "Bill"))
+        let bill = try XCTUnwrap(bills.first { $0.id == billID })
+        XCTAssertEqual(bill.name, "T-Mobile")
+        XCTAssertEqual(bill.amount?.decimalValue, Decimal(string: "66.15"))
+        XCTAssertEqual(bill.amount?.stringValue, "66.15")
+        XCTAssertEqual(MoneyFormatting.currencyString(bill.amount!.decimalValue), "$66.15")
+
+        let noisyID = UUID()
+        let noisy: [String: Any] = [
+            "id": noisyID.uuidString,
+            "name": "Apple",
+            "amount": "79.98999999999999",
+            "due_date": "2027-09-22T00:00:00Z",
+            "updated_at": "2026-12-13T00:31:27.896532+00:00"
+        ]
+        try CloudSyncService.shared.applyRemoteRow(noisy, entityName: "Bill", context: context)
+
+        let accountID = UUID()
+        _ = makeAccount(id: accountID)
+        var ledger = remoteLedgerRow(
+            id: UUID(),
+            accountID: accountID,
+            title: "Satoshi",
+            updatedAt: "2026-12-13T00:31:27.896532+00:00"
+        )
+        ledger["btc_amount"] = NSNumber(value: 0.00000001)
+        ledger["usd_amount"] = NSNumber(value: 62.1)
+        try CloudSyncService.shared.applyRemoteRow(ledger, entityName: "LedgerEntry", context: context)
+        try context.save()
+
+        let apple = try XCTUnwrap(try context.fetch(NSFetchRequest<Bill>(entityName: "Bill")).first { $0.id == noisyID })
+        XCTAssertEqual(apple.amount?.decimalValue, Decimal(string: "79.99"))
+        XCTAssertEqual(MoneyFormatting.currencyString(apple.amount!.decimalValue), "$79.99")
+
+        let entry = try XCTUnwrap(try context.fetch(NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")).first { $0.title == "Satoshi" })
+        XCTAssertEqual(entry.btcAmount?.decimalValue, Decimal(string: "0.00000001"))
+        XCTAssertEqual(entry.usdAmount?.decimalValue, Decimal(string: "62.1"))
+        XCTAssertEqual(MoneyFormatting.currencyString(entry.usdAmount!.decimalValue), "$62.10")
+        XCTAssertEqual(MoneyFormatting.plainStorageString(entry.btcAmount!.decimalValue), "0.00000001")
+    }
 }

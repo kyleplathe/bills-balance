@@ -794,7 +794,7 @@ struct BillListView: View {
                 return true
             }
             if let amount = bill.amount?.decimalValue {
-                let amountString = NSDecimalNumber(decimal: amount).stringValue.lowercased()
+                let amountString = MoneyFormatting.format(amount, kind: .usd).lowercased()
                 return amountString.contains(needle)
             }
             return false

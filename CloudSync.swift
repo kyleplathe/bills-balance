@@ -1058,7 +1058,7 @@ private struct CloudTable {
             "institution": account?.institutionValue,
             "last4": account?.last4Value,
             "plaid_account_id": account?.plaidAccountIdValue,
-            "credit_limit": account?.creditLimitDecimal.map { "\($0)" },
+            "credit_limit": account?.creditLimitDecimal.map { MoneyFormatting.plainStorageString($0) },
             "statement_day": dayOfMonth(account?.statementDayValue),
             "payment_due_day": dayOfMonth(account?.paymentDueDayValue),
             "aliases": account?.aliases ?? [],
@@ -1343,15 +1343,13 @@ private func date(_ value: Any?) -> Date? {
 }
 
 private func decimal(_ value: Any?) -> NSDecimalNumber? {
-    if value is NSNull { return nil }
-    if let number = value as? NSNumber { return NSDecimalNumber(decimal: number.decimalValue) }
-    if let text = value as? String, let decimal = Decimal(string: text) { return NSDecimalNumber(decimal: decimal) }
-    return nil
+    guard let decimal = MoneyFormatting.storageDecimal(fromJSON: value) else { return nil }
+    return NSDecimalNumber(decimal: decimal)
 }
 
 private func decimalString(_ value: Any?) -> String? {
     guard let number = value as? NSDecimalNumber else { return nil }
-    return number.stringValue
+    return MoneyFormatting.plainStorageString(number.decimalValue)
 }
 
 private func jsonInt(_ value: Any?) -> Int? {
