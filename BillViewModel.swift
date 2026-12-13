@@ -412,33 +412,151 @@ class BillViewModel: ObservableObject {
     
     // MARK: - Delete Bill
     func deleteBill(_ bill: Bill) {
-        // Ensure we're deleting the specific bill object, not a duplicate
-        // Refresh the bill from context to ensure we have the correct managed object
-        guard let objectID = bill.objectID.isTemporaryID ? nil : bill.objectID else {
-            // If temporary ID, just delete directly
-            notificationManager.cancelNotification(for: bill)
-            accountViewModel?.removeLedgerEntries(for: bill)
-            if let id = bill.id { CloudDeletionQueue.record(entity: "bill", id: id) }
-            context.delete(bill)
+        switch stageBillDeletion(bill) {
+        case .missing:
+            return
+        case .removed(let id):
             saveContext()
+            if let id {
+                syncBillDeletionToCloud(id: id)
+            }
+        }
+    }
+
+    /// Skips a single recurring occurrence. Creates the following occurrence first when deleting
+    /// this one would leave the series with nothing unpaid, so fetch cannot recreate the same date.
+    func deleteBillOccurrenceOnly(_ bill: Bill) {
+        guard (bill.recurrenceType ?? "none") != "none" else {
+            deleteBill(bill)
             return
         }
-        
-        // Get the bill from context to ensure we're deleting the right one
-        guard let billToDelete = try? context.existingObject(with: objectID) as? Bill else {
-            print("⚠️ Could not find bill to delete with objectID: \(objectID)")
-            return
+
+        let wasOrphan = bill.seriesId == nil
+        if wasOrphan {
+            assignSharedSeriesToMatchingOrphans(of: bill)
         }
-        
-        notificationManager.cancelNotification(for: billToDelete)
-        accountViewModel?.removeLedgerEntries(for: billToDelete)
-        let deletedBillID = billToDelete.id
-        if let deletedBillID { CloudDeletionQueue.record(entity: "bill", id: deletedBillID) }
-        context.delete(billToDelete)
+
+        let isLatestUnpaid = !bill.isPaid && !hasLaterUnpaidOccurrence(than: bill)
+        let orphanWouldRegenerate = wasOrphan && bill.isPaid && wouldRegenerateDeletedDate(bill)
+        if isLatestUnpaid || orphanWouldRegenerate {
+            guard generateNextRecurringBill(from: bill) else {
+                saveContext()
+                refreshVisibleBillsFromStore()
+                return
+            }
+        }
+
+        deleteBill(bill)
+        refreshVisibleBillsFromStore()
+    }
+
+    private enum StagedBillDeletion {
+        case missing
+        case removed(UUID?)
+    }
+
+    /// Cancels notifications, queues cloud deletes, and deletes the bill in the context without saving.
+    private func stageBillDeletion(_ bill: Bill) -> StagedBillDeletion {
+        let target: Bill
+        if bill.objectID.isTemporaryID {
+            target = bill
+        } else {
+            guard let existing = try? context.existingObject(with: bill.objectID) as? Bill else {
+                print("⚠️ Could not find bill to delete with objectID: \(bill.objectID)")
+                return .missing
+            }
+            target = existing
+        }
+
+        notificationManager.cancelNotification(for: target)
+        let deletedID = target.id
+        let shouldSync = !target.objectID.isTemporaryID
+        if accountViewModel == nil {
+            for entry in linkedLedgerEntries(for: target) {
+                if let id = entry.id {
+                    CloudDeletionQueue.record(entity: "ledger_entry", id: id)
+                }
+            }
+        } else {
+            accountViewModel?.removeLedgerEntries(for: target)
+        }
+        if let deletedID {
+            CloudDeletionQueue.record(entity: "bill", id: deletedID)
+        }
+        context.delete(target)
+        return .removed(shouldSync ? deletedID : nil)
+    }
+
+    private func linkedLedgerEntries(for bill: Bill) -> [LedgerEntry] {
+        if let set = bill.ledgerEntries as? Set<LedgerEntry> {
+            return Array(set)
+        }
+        if let set = bill.ledgerEntries as? NSSet {
+            return set.compactMap { $0 as? LedgerEntry }
+        }
+        return []
+    }
+
+    /// Paid recurring bills with no seriesId are regenerated independently. Give matching orphans one series
+    /// so deleting an occurrence cannot be recreated from a leftover paid row.
+    private func assignSharedSeriesToMatchingOrphans(of bill: Bill) {
+        let seriesId = bill.seriesId ?? UUID()
+        bill.seriesId = seriesId
+        guard let name = bill.name,
+              let amount = bill.amount?.decimalValue,
+              let type = bill.recurrenceType,
+              type != "none" else { return }
+
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "seriesId == nil AND name == %@ AND recurrenceType == %@", name, type)
+        let orphans = (try? context.fetch(request)) ?? []
+        for orphan in orphans where orphan.objectID != bill.objectID {
+            guard let orphanAmount = orphan.amount?.decimalValue,
+                  DuplicateBillGuard.amountsMatch(orphanAmount, amount) else { continue }
+            orphan.seriesId = seriesId
+            orphan.updatedAt = Date()
+        }
+    }
+
+    private func hasLaterUnpaidOccurrence(than bill: Bill) -> Bool {
+        guard let seriesId = bill.seriesId, let due = bill.dueDate else { return false }
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: due)
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "seriesId == %@ AND isPaid == NO", seriesId as CVarArg)
+        let unpaid = (try? context.fetch(request)) ?? []
+        return unpaid.contains { other in
+            guard other.objectID != bill.objectID, let otherDue = other.dueDate else { return false }
+            return calendar.startOfDay(for: otherDue) > day
+        }
+    }
+
+    private func wouldRegenerateDeletedDate(_ bill: Bill) -> Bool {
+        guard let seriesId = bill.seriesId, let due = bill.dueDate else { return false }
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "seriesId == %@", seriesId as CVarArg)
+        let series = (try? context.fetch(request)) ?? []
+        let remaining = series.filter { $0.objectID != bill.objectID }
+        guard !remaining.isEmpty, !remaining.contains(where: { !$0.isPaid }) else { return false }
+        guard let latest = remaining.max(by: { ($0.dueDate ?? .distantPast) < ($1.dueDate ?? .distantPast) }),
+              let latestDue = latest.dueDate,
+              let type = latest.recurrenceType,
+              type != "none" else { return false }
+        let next = RecurrenceCalculator.nextDate(
+            from: latestDue,
+            type: type,
+            interval: Int(max(latest.recurrenceInterval, 1))
+        )
+        return Calendar.current.isDate(next, inSameDayAs: due)
+    }
+
+    private func endRecurrence(on bill: Bill) {
+        bill.recurrenceType = "none"
+        bill.recurrenceInterval = 0
+        bill.updatedAt = Date()
         saveContext()
-        if let deletedBillID {
-            syncBillDeletionToCloud(id: deletedBillID)
-        }
+        syncBillUpsertToCloud(bill)
+        refreshVisibleBillsFromStore()
     }
     
     // MARK: - Toggle Paid Status
@@ -997,21 +1115,55 @@ class BillViewModel: ObservableObject {
     
     // MARK: - Delete Recurring Series
     func deleteRecurringBillAndFuture(_ bill: Bill) {
-        guard let seriesId = bill.seriesId else {
+        let recurrence = bill.recurrenceType ?? "none"
+        guard recurrence != "none" else {
             deleteBill(bill)
             return
         }
-        
+        guard let seriesId = bill.seriesId else {
+            endRecurrence(on: bill)
+            return
+        }
+
         let request = NSFetchRequest<Bill>(entityName: "Bill")
         request.predicate = NSPredicate(format: "seriesId == %@", seriesId as CVarArg)
-        
+
         do {
             let seriesBills = try context.fetch(request)
-            for futureBill in seriesBills {
-                notificationManager.cancelNotification(for: futureBill)
-                context.delete(futureBill)
+            let calendar = Calendar.current
+            let cutoff = bill.dueDate.map { calendar.startOfDay(for: $0) }
+            var deletedIDs: [UUID] = []
+            var earlier: [Bill] = []
+
+            for candidate in seriesBills {
+                let isThisBill = candidate.objectID == bill.objectID
+                let isThisOrLater: Bool = {
+                    guard let cutoff, let due = candidate.dueDate else { return false }
+                    return calendar.startOfDay(for: due) >= cutoff
+                }()
+                if isThisBill || isThisOrLater {
+                    if case .removed(let id) = stageBillDeletion(candidate), let id {
+                        deletedIDs.append(id)
+                    }
+                } else {
+                    earlier.append(candidate)
+                }
             }
+
+            for kept in earlier {
+                kept.recurrenceType = "none"
+                kept.recurrenceInterval = 0
+                kept.updatedAt = Date()
+            }
+
             saveContext()
+            refreshVisibleBillsFromStore()
+            for kept in earlier {
+                syncBillUpsertToCloud(kept)
+            }
+            for id in deletedIDs {
+                syncBillDeletionToCloud(id: id)
+            }
         } catch {
             print("Error deleting recurring bills: \(error)")
         }

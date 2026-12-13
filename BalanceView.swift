@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UIKit
 
 // Cash register style balance text with digit rotation
 private struct CashRegisterBalanceText: View {
@@ -74,6 +75,22 @@ private enum BalancePrivacy {
     static let placeholder = "$••••••"
 }
 
+/// Height of the three chip lines (13 / 26 / 13 with 2pt gaps) so paging does not resize the card.
+private enum BalanceChipMetrics {
+    static let pageHeight: CGFloat = {
+        let title = UIFont.systemFont(ofSize: 13, weight: .medium).lineHeight
+        let amountFont = UIFont.systemFont(ofSize: 26, weight: .bold)
+        let amount: CGFloat
+        if let rounded = amountFont.fontDescriptor.withDesign(.rounded) {
+            amount = UIFont(descriptor: rounded, size: 26).lineHeight
+        } else {
+            amount = amountFont.lineHeight
+        }
+        let subtitle = UIFont.systemFont(ofSize: 13, weight: .regular).lineHeight
+        return title + 2 + amount + 2 + subtitle
+    }()
+}
+
 // MARK: - Main Balance View
 struct BalanceView: View {
     @EnvironmentObject private var accountViewModel: AccountViewModel
@@ -93,6 +110,8 @@ struct BalanceView: View {
     @AppStorage("hideBalances") private var hideBalances = false
     @State private var showingTransfer = false
     @State private var currentAccountPage = 0
+    @State private var balanceChipPage = 0
+    @State private var showingCreditCardList = false
     @State private var activityChartAppeared = false
     @State private var selectedRecentTransaction: LedgerEntry?
     
@@ -170,6 +189,9 @@ struct BalanceView: View {
                     .environmentObject(billViewModel)
                     .environmentObject(reportsViewModel)
             }
+        }
+        .navigationDestination(isPresented: $showingCreditCardList) {
+            CreditCardsListView(accounts: inScopeCreditAccounts)
         }
         .sheet(item: Binding(
             get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
@@ -316,48 +338,121 @@ struct BalanceView: View {
 
     private var currentBalanceChip: some View {
         ChipCard(verticalPadding: 10, horizontalPadding: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                FittedChipLine(
-                    text: "Current Balance",
-                    maxSize: 13,
-                    minSize: 10,
-                    weight: .medium,
-                    color: .secondary
-                )
-
-                Button {
-                    HapticManager.shared.buttonTapped()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        hideBalances.toggle()
-                    }
-                } label: {
-                    FittedChipLine(
-                        text: displayedTotalBalance,
-                        maxSize: 26,
-                        minSize: 13,
-                        weight: .bold,
-                        design: .rounded
-                    )
-                    .contentTransition(.opacity)
-                    .privacySensitive()
+            if inScopeCreditAccounts.isEmpty {
+                currentBalancePage
+            } else {
+                TabView(selection: $balanceChipPage) {
+                    currentBalancePage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .tag(0)
+                    creditCardsPage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(TapGesture().onEnded { openCreditCards() })
+                        .tag(1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    hideBalances
-                        ? "Current balance hidden"
-                        : "Current balance \(totalBalance.formatted(.currency(code: "USD")))"
-                )
-                .accessibilityHint("Shows or hides current balance")
-
-                FittedChipLine(
-                    text: balanceChipSubtitle,
-                    maxSize: 13,
-                    minSize: 10,
-                    weight: .regular,
-                    color: .secondary
-                )
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(height: BalanceChipMetrics.pageHeight)
             }
         }
+        .overlay(alignment: .bottom) {
+            if !inScopeCreditAccounts.isEmpty {
+                balanceChipPageDots
+            }
+        }
+        .onChange(of: inScopeCreditAccounts.count) { _, count in
+            if count == 0 {
+                balanceChipPage = 0
+            }
+        }
+    }
+
+    private var currentBalancePage: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FittedChipLine(
+                text: "Current Balance",
+                maxSize: 13,
+                minSize: 10,
+                weight: .medium,
+                color: .secondary
+            )
+
+            Button {
+                toggleBalancePrivacy()
+            } label: {
+                FittedChipLine(
+                    text: displayedTotalBalance,
+                    maxSize: 26,
+                    minSize: 13,
+                    weight: .bold,
+                    design: .rounded
+                )
+                .contentTransition(.opacity)
+                .privacySensitive()
+            }
+            .buttonStyle(.plain)
+
+            FittedChipLine(
+                text: balanceChipSubtitle,
+                maxSize: 13,
+                minSize: 10,
+                weight: .regular,
+                color: .secondary
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(currentBalanceAccessibilityLabel)
+        .accessibilityHint("Shows or hides current balance")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggleBalancePrivacy() }
+    }
+
+    private var creditCardsPage: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FittedChipLine(
+                text: "Credit Cards",
+                maxSize: 13,
+                minSize: 10,
+                weight: .medium,
+                color: .secondary
+            )
+
+            FittedChipLine(
+                text: displayedCreditOwed,
+                maxSize: 26,
+                minSize: 13,
+                weight: .bold,
+                design: .rounded
+            )
+            .contentTransition(.opacity)
+            .privacySensitive()
+
+            FittedChipLine(
+                text: creditCardsSubtitle,
+                maxSize: 13,
+                minSize: 10,
+                weight: .regular,
+                color: .secondary
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(creditCardsAccessibilityLabel)
+        .accessibilityHint(inScopeCreditAccounts.count == 1 ? "Opens credit card" : "Opens credit cards")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openCreditCards() }
+    }
+
+    private var balanceChipPageDots: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<2, id: \.self) { index in
+                Circle()
+                    .fill(index == balanceChipPage ? Color.primary : Color.secondary.opacity(0.3))
+                    .frame(width: 5, height: 5)
+            }
+        }
+        .padding(.bottom, 4)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var periodActivityChip: some View {
@@ -541,19 +636,102 @@ struct BalanceView: View {
     }
 
     private var balanceChipSubtitle: String {
-        let count = visibleAccounts.count
+        let count = currentBalanceAccounts.count
         if count == 0 { return "No accounts" }
         return "\(count) Account\(count == 1 ? "" : "s")"
     }
+
+    private var currentBalanceAccounts: [Account] {
+        accountViewModel.accounts.filter { account in
+            !account.isHiddenFlag
+                && reportsViewModel.ledgerScope.matches(account.accountScope)
+                && !ActivityLedgerRules.isCreditAccount(account.type)
+        }
+    }
+
+    private var inScopeCreditAccounts: [Account] {
+        visibleAccounts.filter { account in
+            !account.isHiddenFlag && ActivityLedgerRules.isCreditAccount(account.type)
+        }
+    }
     
     private var totalBalance: Decimal {
-        accountViewModel.accounts.filter { !$0.isHiddenFlag && reportsViewModel.ledgerScope.matches($0.accountScope) }.reduce(Decimal.zero) { partial, account in
-            let balance = accountViewModel.totalBalance(for: account)
-            let usd = account.currencyCode == "BTC"
-                ? bitcoinPriceService.convertBTCToUSD(balance)
-                : balance
-            return partial + usd
+        currentBalanceAccounts.reduce(Decimal.zero) { partial, account in
+            partial + usdLedgerBalance(for: account)
         }
+    }
+
+    private var creditOwedTotal: Decimal {
+        inScopeCreditAccounts.reduce(Decimal.zero) { partial, account in
+            partial + CreditCardTotals.owed(balance: usdLedgerBalance(for: account))
+        }
+    }
+
+    private var combinedCreditLimit: Decimal {
+        inScopeCreditAccounts.reduce(Decimal.zero) { partial, account in
+            partial + (account.creditLimitDecimal ?? 0)
+        }
+    }
+
+    private var creditCardsSubtitle: String {
+        CreditCardTotals.subtitle(
+            owed: creditOwedTotal,
+            combinedLimit: combinedCreditLimit,
+            cardCount: inScopeCreditAccounts.count
+        )
+    }
+
+    private var displayedCreditOwed: String {
+        hideBalances
+            ? BalancePrivacy.placeholder
+            : creditOwedTotal.formatted(.currency(code: "USD"))
+    }
+
+    private func usdLedgerBalance(for account: Account) -> Decimal {
+        let balance = accountViewModel.totalBalance(for: account)
+        if account.currencyCode == "BTC" {
+            return bitcoinPriceService.convertBTCToUSD(balance)
+        }
+        return balance
+    }
+
+    private func toggleBalancePrivacy() {
+        HapticManager.shared.buttonTapped()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            hideBalances.toggle()
+        }
+    }
+
+    private func openCreditCards() {
+        guard !inScopeCreditAccounts.isEmpty else { return }
+        HapticManager.shared.buttonTapped()
+        if inScopeCreditAccounts.count == 1, let card = inScopeCreditAccounts.first {
+            selectedAccount = card
+            showingAccountDetail = true
+        } else {
+            showingCreditCardList = true
+        }
+    }
+
+    private var currentBalanceAccessibilityLabel: String {
+        if hideBalances {
+            return "Current balance hidden"
+        }
+        let amount = totalBalance.formatted(.currency(code: "USD"))
+        return "Current balance \(amount), \(balanceChipSubtitle)"
+    }
+
+    private var creditCardsAccessibilityLabel: String {
+        if hideBalances {
+            return "Credit cards, balances hidden"
+        }
+        let amount = creditOwedTotal.formatted(.currency(code: "USD"))
+        if combinedCreditLimit > 0 {
+            return "Credit cards, \(amount) owed, \(creditCardsSubtitle) limit"
+        }
+        let count = inScopeCreditAccounts.count
+        let noun = count == 1 ? "card" : "cards"
+        return "Credit cards, \(amount) owed, \(count) \(noun)"
     }
     
     private var activityPeriod: ReportsViewModel.WalletPeriod {
@@ -767,6 +945,59 @@ private struct AccountChipCard: View {
         formatter.maximumFractionDigits = 2
         formatter.minimumFractionDigits = 2
         return formatter.string(from: balance as NSDecimalNumber) ?? "$\(balance)"
+    }
+}
+
+private struct CreditCardsListView: View {
+    @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
+    @EnvironmentObject private var categoryManager: CategoryManager
+    @EnvironmentObject private var billViewModel: BillViewModel
+    @EnvironmentObject private var reportsViewModel: ReportsViewModel
+    @AppStorage("hideBalances") private var hideBalances = false
+    let accounts: [Account]
+
+    var body: some View {
+        List {
+            ForEach(accounts, id: \.objectID) { account in
+                NavigationLink {
+                    AccountDetailView(account: account)
+                        .environmentObject(accountViewModel)
+                        .environmentObject(bitcoinPriceService)
+                        .environmentObject(categoryManager)
+                        .environmentObject(billViewModel)
+                        .environmentObject(reportsViewModel)
+                } label: {
+                    HStack {
+                        Image(systemName: "creditcard")
+                            .foregroundStyle(.green)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.name ?? "Account")
+                                .font(.body)
+                            Text(account.type?.capitalized ?? "Credit")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(owedText(for: account))
+                            .font(.body.weight(.semibold))
+                            .privacySensitive()
+                    }
+                }
+            }
+        }
+        .navigationTitle("Credit Cards")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func owedText(for account: Account) -> String {
+        if hideBalances { return BalancePrivacy.placeholder }
+        let balance = accountViewModel.totalBalance(for: account)
+        let usd = account.currencyCode == "BTC"
+            ? bitcoinPriceService.convertBTCToUSD(balance)
+            : balance
+        return CreditCardTotals.owed(balance: usd).formatted(.currency(code: "USD"))
     }
 }
 

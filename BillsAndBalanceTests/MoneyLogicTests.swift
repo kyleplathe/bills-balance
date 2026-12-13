@@ -540,6 +540,131 @@ final class RecurrenceCoreDataTests: XCTestCase {
         XCTAssertEqual(all.filter { !$0.isPaid }.count, 1)
     }
 
+    func testDeleteOccurrenceOnlySkipsDateAndKeepsNext() throws {
+        let calendar = Calendar.current
+        let due = calendar.startOfDay(for: Date())
+        guard let bill = billViewModel.addBill(name: "Rent", amount: 1500, dueDate: due, recurrenceType: "monthly", recurrenceInterval: 1) else {
+            return XCTFail("Expected bill")
+        }
+
+        billViewModel.deleteBillOccurrenceOnly(bill)
+        billViewModel.fetchBills()
+
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@", "Rent")
+        let all = try persistence.container.viewContext.fetch(request)
+        XCTAssertFalse(all.contains { bill in
+            guard let date = bill.dueDate else { return false }
+            return calendar.isDate(date, inSameDayAs: due)
+        }, "Deleted due date must not be recreated")
+        let next = RecurrenceCalculator.nextDate(from: due, type: "monthly", interval: 1)
+        XCTAssertTrue(all.contains { bill in
+            guard !bill.isPaid, let date = bill.dueDate else { return false }
+            return calendar.isDate(date, inSameDayAs: next)
+        }, "The following occurrence should exist")
+    }
+
+    func testDeleteOccurrenceOnlyOrphanSeriesDoesNotRegenerate() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let previous = calendar.date(byAdding: .month, value: -1, to: today)!
+        guard let paid = billViewModel.addBill(name: "HOA", amount: 365.84, dueDate: previous, recurrenceType: "monthly", recurrenceInterval: 1),
+              let current = billViewModel.addBill(name: "HOA", amount: 365.84, dueDate: today, recurrenceType: "monthly", recurrenceInterval: 1) else {
+            return XCTFail("Expected bills")
+        }
+        paid.seriesId = nil
+        paid.isPaid = true
+        paid.paidDate = previous
+        current.seriesId = nil
+        try persistence.container.viewContext.save()
+
+        billViewModel.deleteBillOccurrenceOnly(current)
+        billViewModel.fetchBills()
+
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@", "HOA")
+        let all = try persistence.container.viewContext.fetch(request)
+        XCTAssertFalse(all.contains { calendar.isDate($0.dueDate ?? .distantPast, inSameDayAs: today) })
+        let next = RecurrenceCalculator.nextDate(from: today, type: "monthly", interval: 1)
+        XCTAssertEqual(all.filter { !$0.isPaid }.count, 1)
+        XCTAssertTrue(all.contains { bill in
+            guard !bill.isPaid, let date = bill.dueDate else { return false }
+            return calendar.isDate(date, inSameDayAs: next)
+        })
+    }
+
+    func testDeleteThisAndFutureKeepsHistoryAndStopsSeries() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let earlierDate = calendar.date(byAdding: .month, value: -1, to: today)!
+        let laterDate = calendar.date(byAdding: .month, value: 1, to: today)!
+        let series = UUID()
+        let context = persistence.container.viewContext
+        let accountVM = AccountViewModel(context: context)
+        billViewModel.attachAccountViewModel(accountVM)
+        let account = accountVM.addAccount(name: "Checking", type: "checking", startingBalance: 500)
+
+        guard let earlier = billViewModel.addBill(name: "Gym", amount: 40, dueDate: earlierDate, recurrenceType: "monthly", recurrenceInterval: 1, account: account),
+              let current = billViewModel.addBill(name: "Gym", amount: 40, dueDate: today, recurrenceType: "monthly", recurrenceInterval: 1, account: account),
+              let later = billViewModel.addBill(name: "Gym", amount: 40, dueDate: laterDate, recurrenceType: "monthly", recurrenceInterval: 1, account: account) else {
+            return XCTFail("Expected bills")
+        }
+        earlier.seriesId = series
+        current.seriesId = series
+        later.seriesId = series
+        earlier.isPaid = true
+        earlier.paidDate = earlierDate
+        let currentID = try XCTUnwrap(current.id)
+        let laterID = try XCTUnwrap(later.id)
+        let entry = try XCTUnwrap(accountVM.recordLedgerEntry(for: current, amount: 40, date: today, isCredit: false, title: "Gym"))
+        let entryID = try XCTUnwrap(entry.id)
+        try context.save()
+        defer {
+            CloudDeletionQueue.clear(currentID.uuidString)
+            CloudDeletionQueue.clear(laterID.uuidString)
+            CloudDeletionQueue.clear(entryID.uuidString)
+        }
+
+        billViewModel.deleteRecurringBillAndFuture(current)
+        billViewModel.fetchBills()
+
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@", "Gym")
+        let remaining = try context.fetch(request)
+        XCTAssertEqual(remaining.count, 1, "Earlier history stays; this bill and later ones are gone, with no regeneration")
+        XCTAssertEqual(remaining.first?.objectID, earlier.objectID)
+        XCTAssertTrue(remaining.first?.isPaid == true)
+        XCTAssertEqual(remaining.first?.recurrenceType, "none")
+        XCTAssertEqual(remaining.first?.recurrenceInterval, Int16(0))
+
+        let queued = CloudDeletionQueue.pending
+        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == currentID.uuidString })
+        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == laterID.uuidString })
+        XCTAssertTrue(queued.contains { $0["entity"] == "ledger_entry" && $0["id"] == entryID.uuidString })
+        XCTAssertFalse(queued.contains { $0["id"] == earlier.id?.uuidString })
+    }
+
+    func testDeleteFutureOnOrphanEndsRecurrence() throws {
+        let due = Calendar.current.startOfDay(for: Date())
+        guard let bill = billViewModel.addBill(name: "Spotify", amount: 11.99, dueDate: due, recurrenceType: "monthly", recurrenceInterval: 1) else {
+            return XCTFail("Expected bill")
+        }
+        bill.seriesId = nil
+        try persistence.container.viewContext.save()
+
+        billViewModel.deleteRecurringBillAndFuture(bill)
+        XCTAssertFalse(bill.isDeleted)
+        XCTAssertEqual(bill.recurrenceType, "none")
+        XCTAssertEqual(bill.recurrenceInterval, Int16(0))
+
+        billViewModel.fetchBills()
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@", "Spotify")
+        let all = try persistence.container.viewContext.fetch(request)
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all.first?.recurrenceType, "none")
+    }
+
     func testEnsureUpcomingCreatesNextWhenSeriesIdMissing() throws {
         let due = Calendar.current.startOfDay(for: Date())
         guard let bill = billViewModel.addBill(name: "HOA", amount: 365.84, dueDate: due, recurrenceType: "monthly", recurrenceInterval: 1) else {
@@ -2093,6 +2218,38 @@ final class AccountTransferTests: XCTestCase {
 
         XCTAssertEqual(viewModel.totalBalance(for: checking), Decimal(898))
         XCTAssertEqual(viewModel.totalBalance(for: savings), Decimal(100))
+    }
+
+    func testCurrentBalanceExcludesCreditAccounts() throws {
+        let posix = Locale(identifier: "en_US_POSIX")
+        _ = makeAccount(name: "Checking", type: "checking", starting: 1000)
+        _ = makeAccount(name: "Savings", type: "savings", starting: 250)
+        let owed = Decimal(string: "3227.83", locale: posix)!
+        let card = makeAccount(name: "Chase", type: "credit", starting: -owed)
+        card.creditLimitDecimal = 3600
+        let hidden = makeAccount(name: "Old Savings", type: "savings", starting: 500)
+        hidden.isHiddenFlag = true
+        try persistence.container.viewContext.save()
+        viewModel.fetchAccounts()
+
+        XCTAssertEqual(viewModel.totalBalance(for: card), -owed)
+        XCTAssertEqual(viewModel.totalAvailableBalance(), 1250)
+        XCTAssertEqual(viewModel.totalClearedBalance(), 1250)
+        XCTAssertEqual(CreditCardTotals.owed(balance: viewModel.totalBalance(for: card)), owed)
+        XCTAssertEqual(CreditCardTotals.owed(balance: 25), 0)
+        XCTAssertEqual(
+            CreditCardTotals.utilizationPercent(owed: owed, combinedLimit: 3600),
+            Decimal(string: "89.7", locale: posix)
+        )
+        let percent = try XCTUnwrap(CreditCardTotals.utilizationPercent(owed: owed, combinedLimit: 3600))
+        let subtitle = CreditCardTotals.subtitle(owed: owed, combinedLimit: 3600, cardCount: 1)
+        XCTAssertEqual(subtitle, "\(CreditCardTotals.percentText(percent))% of \(CreditCardTotals.limitText(3600))")
+        XCTAssertFalse(subtitle.contains(".00"))
+        if Locale.current.identifier.hasPrefix("en") {
+            XCTAssertEqual(subtitle, "89.7% of $3,600")
+        }
+        XCTAssertEqual(CreditCardTotals.subtitle(owed: 100, combinedLimit: 0, cardCount: 2), "2 Cards")
+        XCTAssertEqual(CreditCardTotals.subtitle(owed: 0, combinedLimit: 0, cardCount: 1), "1 Card")
     }
 
     func testCreditCardPaymentTitles() throws {

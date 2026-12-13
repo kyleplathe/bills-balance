@@ -318,25 +318,29 @@ class AccountViewModel: ObservableObject {
     
     func totalClearedBalance(bitcoinPriceService: BitcoinPriceService? = nil) -> Decimal {
         let priceService = bitcoinPriceService ?? BitcoinPriceService.shared
-        let amounts = accounts.map { account -> (amount: Decimal, isHidden: Bool) in
-            let balance = clearedBalance(for: account)
-            let usd = account.currencyCode == "BTC"
-                ? priceService.convertBTCToUSD(balance)
-                : balance
-            return (amount: usd, isHidden: account.isHiddenFlag)
-        }
+        let amounts = accounts
+            .filter { !ActivityLedgerRules.isCreditAccount($0.type) }
+            .map { account -> (amount: Decimal, isHidden: Bool) in
+                let balance = clearedBalance(for: account)
+                let usd = account.currencyCode == "BTC"
+                    ? priceService.convertBTCToUSD(balance)
+                    : balance
+                return (amount: usd, isHidden: account.isHiddenFlag)
+            }
         return BalanceMath.totalVisible(amounts: amounts)
     }
 
     func totalAvailableBalance(bitcoinPriceService: BitcoinPriceService? = nil) -> Decimal {
         let priceService = bitcoinPriceService ?? BitcoinPriceService.shared
-        let amounts = accounts.map { account -> (amount: Decimal, isHidden: Bool) in
-            let balance = totalBalance(for: account)
-            let usd = account.currencyCode == "BTC"
-                ? priceService.convertBTCToUSD(balance)
-                : balance
-            return (amount: usd, isHidden: account.isHiddenFlag)
-        }
+        let amounts = accounts
+            .filter { !ActivityLedgerRules.isCreditAccount($0.type) }
+            .map { account -> (amount: Decimal, isHidden: Bool) in
+                let balance = totalBalance(for: account)
+                let usd = account.currencyCode == "BTC"
+                    ? priceService.convertBTCToUSD(balance)
+                    : balance
+                return (amount: usd, isHidden: account.isHiddenFlag)
+            }
         return BalanceMath.totalVisible(amounts: amounts)
     }
     
@@ -1426,8 +1430,17 @@ class AccountViewModel: ObservableObject {
     }
     
     func removeLedgerEntries(for bill: Bill) {
-        guard let entries = bill.ledgerEntries as? Set<LedgerEntry> else { return }
+        guard let raw = bill.ledgerEntries else { return }
+        let entries: [LedgerEntry]
+        if let set = raw as? Set<LedgerEntry> {
+            entries = Array(set)
+        } else {
+            entries = (raw as? NSSet)?.compactMap { $0 as? LedgerEntry } ?? []
+        }
         for entry in entries {
+            if let id = entry.id {
+                CloudDeletionQueue.record(entity: "ledger_entry", id: id)
+            }
             context.delete(entry)
         }
         saveContext()

@@ -179,7 +179,7 @@ struct CalendarTabView: View {
         }
         if let recurrenceType = bill.recurrenceType, recurrenceType != "none" {
             Button("This Bill Only", role: .destructive) {
-                billViewModel.deleteBill(bill)
+                billViewModel.deleteBillOccurrenceOnly(bill)
                 billToDelete = nil
             }
             Button("This and Future Bills", role: .destructive) {
