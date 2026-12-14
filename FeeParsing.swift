@@ -54,6 +54,16 @@ enum FeeParsing {
         return total
     }
 
+    /// Drops a legacy "Sales Tax:" line so the column is the only copy after an edit.
+    static func removingSalesTaxNote(from notes: String?) -> String? {
+        guard let notes else { return nil }
+        let kept = notes.components(separatedBy: .newlines).filter { line in
+            !line.trimmingCharacters(in: .whitespaces).contains("Sales Tax:")
+        }
+        let joined = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return joined.isEmpty ? nil : joined
+    }
+
     static func appendingSalesTaxNote(to notes: String?, tax: Decimal) -> String? {
         guard tax > 0 else { return notes }
         let taxDouble = (tax as NSDecimalNumber).doubleValue

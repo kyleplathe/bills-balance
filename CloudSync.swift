@@ -401,6 +401,11 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
+    /// Upsert body for one ledger row. Includes `sales_tax_amount` so a later edit sends the value pulled from the server.
+    func ledgerUpsertPayload(for entry: LedgerEntry, userId: String) -> [String: Any] {
+        CloudTable.ledger.payload(entry, userId)
+    }
+
     /// Applies one remote row. Used by sync and by tests.
     func applyRemoteRow(_ row: [String: Any], entityName: String, context: NSManagedObjectContext) throws {
         guard let table = CloudTable.all.first(where: { $0.local == entityName }) else { return }
@@ -1185,6 +1190,7 @@ private struct CloudTable {
             "usd_amount": decimalString(object.value(forKey: "usdAmount")),
             "btc_price_at_transaction": decimalString(object.value(forKey: "btcPriceAtTransaction")),
             "fee_amount": requiredMoney(object.value(forKey: "feeAmount")),
+            "sales_tax_amount": decimalString(object.value(forKey: "salesTaxAmount")),
             "merchant_name": entry?.merchantNameValue,
             "external_id": entry?.externalIdValue,
             "source": allowedToken(entry?.sourceValue, allowed: ["manual", "plaid", "csv", "strike", "mcp"], fallback: "manual"),
@@ -1213,6 +1219,9 @@ private struct CloudTable {
         object.setValue(decimal(row["usd_amount"]), forKey: "usdAmount")
         object.setValue(decimal(row["btc_price_at_transaction"]), forKey: "btcPriceAtTransaction")
         object.setValue(decimal(row["fee_amount"]), forKey: "feeAmount")
+        if row.keys.contains("sales_tax_amount") {
+            object.setValue(decimal(row["sales_tax_amount"]), forKey: "salesTaxAmount")
+        }
         entry?.merchantNameValue = (row["merchant_name"] as? String) ?? ""
         entry?.externalIdValue = row["external_id"] as? String
         entry?.sourceValue = (row["source"] as? String) ?? "manual"

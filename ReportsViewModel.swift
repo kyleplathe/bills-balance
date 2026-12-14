@@ -41,6 +41,22 @@ struct WeeklyReportData {
 }
 
 /// Self-contained Activity page for one week/month/year, used for Apple Card-style adjacent peek.
+struct SalesTaxResaleFlag: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let tax: Decimal
+}
+
+/// Sales tax already included in spending, split by personal and business.
+struct SalesTaxPaidSummary: Equatable {
+    var personal: Decimal = 0
+    var business: Decimal = 0
+    var resaleFlags: [SalesTaxResaleFlag] = []
+
+    var total: Decimal { personal + business }
+    var isEmpty: Bool { total == 0 && resaleFlags.isEmpty }
+}
+
 struct ActivityPeriodSnapshot {
     let period: ReportsViewModel.WalletPeriod
     let anchorDate: Date
@@ -52,6 +68,7 @@ struct ActivityPeriodSnapshot {
     let isCurrentPeriodInProgress: Bool
     let creditCardSpending: Decimal
     let byCategory: [(name: String, amount: Decimal)]
+    let salesTaxPaid: SalesTaxPaidSummary
 
     var totalSpending: Decimal { expenses + digitalWalletFees }
     var hasActivity: Bool {
@@ -207,8 +224,8 @@ private func calculateDigitalWalletFee(for entry: LedgerEntry, account: Account,
 private func spendingParts(for entry: LedgerEntry, account: Account, btcService: BitcoinPriceService) -> (principal: Decimal, salesTax: Decimal, fee: Decimal) {
     let raw = abs(reportUSDAmount(for: entry, account: account, btcService: btcService))
     let fee = calculateDigitalWalletFee(for: entry, account: account, btcService: btcService)
-    let tax = FeeParsing.salesTaxFromNotes(entry.notes)
-    // Fees and tax are stored in notes/feeAmount and typically baked into usdAmount.
+    let tax = entry.countedSalesTax
+    // The tax column is included in the entry amount. Notes are only a fallback while the column is unknown.
     let attributed = min(raw, fee + tax)
     let principal = max(0, raw - attributed)
     return (principal, min(tax, raw), min(fee, max(0, raw - min(tax, raw))))
@@ -528,6 +545,7 @@ final class ReportsViewModel: ObservableObject {
         var expenses: Decimal = 0
         var fees: Decimal = 0
         var byCategory: [String: Decimal] = [:]
+        var salesTaxPaid = SalesTaxPaidSummary()
         let entries = fetchEntries(from: start, to: end)
         for entry in entries {
             let effect = activityEffect(entry)
@@ -540,11 +558,27 @@ final class ReportsViewModel: ObservableObject {
             }
             if effect.salesTax > 0 {
                 byCategory["Sales Tax", default: 0] += effect.salesTax
+                let business = entry.account?.accountScope == "business" || entry.isBusinessExpenseFlag
+                if business {
+                    salesTaxPaid.business += effect.salesTax
+                } else {
+                    salesTaxPaid.personal += effect.salesTax
+                }
+                let taxCategory = entry.taxCategoryValue
+                let spendCategory = entry.category ?? ""
+                if business && (taxCategory == "COGS / Parts" || spendCategory == "COGS / Parts") {
+                    salesTaxPaid.resaleFlags.append(SalesTaxResaleFlag(
+                        id: entry.id?.uuidString ?? entry.objectID.uriRepresentation().absoluteString,
+                        title: entry.title?.isEmpty == false ? entry.title! : "Purchase",
+                        tax: effect.salesTax
+                    ))
+                }
             }
             if effect.fee > 0 {
                 byCategory["Digital Wallet Fees", default: 0] += effect.fee
             }
         }
+        salesTaxPaid.resaleFlags.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         byCategory = byCategory.filter { $0.value > 0 }
         let comparison = comparablePreviousSpending(for: period, date: date)
         return ActivityPeriodSnapshot(
@@ -557,7 +591,8 @@ final class ReportsViewModel: ObservableObject {
             previousComparableSpending: comparison.previous,
             isCurrentPeriodInProgress: comparison.inProgress,
             creditCardSpending: creditCardSpending(for: period, date: date),
-            byCategory: byCategory.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }
+            byCategory: byCategory.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 },
+            salesTaxPaid: salesTaxPaid
         )
     }
 

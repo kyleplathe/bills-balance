@@ -534,6 +534,63 @@ struct WalletIncomeFeesRows: View {
     }
 }
 
+struct SalesTaxPaidCard: View {
+    let summary: SalesTaxPaidSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sales tax paid")
+                .font(.subheadline.weight(.semibold))
+            amountRow("Personal", summary.personal)
+            amountRow("Business", summary.business)
+            if !summary.resaleFlags.isEmpty {
+                Text("Business COGS / Parts with sales tax is usually exempt under MN ST3.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(summary.resaleFlags.prefix(6))) { flag in
+                    HStack {
+                        Text(flag.title)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(MoneyFormatting.currencyString(flag.tax))
+                            .monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                if summary.resaleFlags.count > 6 {
+                    Text("\(summary.resaleFlags.count - 6) more")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(.systemBackground))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(Color.primary.opacity(0.06))
+                )
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private func amountRow(_ title: String, _ amount: Decimal) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(MoneyFormatting.currencyString(amount))
+                .monospacedDigit()
+        }
+        .font(.subheadline)
+    }
+}
+
 struct WalletSummaryRow: View {
     @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
     let icon: String

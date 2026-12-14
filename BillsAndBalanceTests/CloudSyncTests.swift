@@ -185,6 +185,33 @@ final class CloudSyncDeltaTests: XCTestCase {
     func testPlusInTimestampsIsEncoded() {
         XCTAssertEqual(CloudSyncQuery.encodeQueryValue("2026-12-13T00:31:27.896532+00:00"), "2026-12-13T00:31:27.896532%2B00:00")
     }
+
+    func testSalesTaxDecodesNullZeroAndValue() throws {
+        let decoder = JSONDecoder()
+        let unknown = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"sales_tax_amount":null}"#.utf8))
+        XCTAssertNil(unknown.salesTaxAmount)
+
+        let exempt = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"sales_tax_amount":0}"#.utf8))
+        XCTAssertEqual(exempt.salesTaxAmount, Decimal(string: "0"))
+
+        let exemptText = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"sales_tax_amount":"0.00"}"#.utf8))
+        XCTAssertEqual(exemptText.salesTaxAmount, Decimal(string: "0"))
+
+        let charged = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"sales_tax_amount":1.25}"#.utf8))
+        XCTAssertEqual(charged.salesTaxAmount, Decimal(string: "1.25"))
+
+        let chargedText = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"sales_tax_amount":"1.25"}"#.utf8))
+        XCTAssertEqual(chargedText.salesTaxAmount, Decimal(string: "1.25"))
+
+        let camel = try decoder.decode(LedgerEntry.Remote.self, from: Data(#"{"salesTaxAmount":9.99}"#.utf8))
+        XCTAssertNil(camel.salesTaxAmount)
+
+        let encoded = try JSONEncoder().encode(LedgerEntry.Remote(salesTaxAmount: Decimal(string: "1.25")))
+        let again = try decoder.decode(LedgerEntry.Remote.self, from: encoded)
+        XCTAssertEqual(again.salesTaxAmount, Decimal(string: "1.25"))
+        let json = try XCTUnwrap(String(data: encoded, encoding: .utf8))
+        XCTAssertTrue(json.contains("\"sales_tax_amount\":\"1.25\""))
+    }
 }
 
 @MainActor
@@ -404,5 +431,116 @@ final class CloudSyncApplyTests: XCTestCase {
         XCTAssertEqual(entry.usdAmount?.decimalValue, Decimal(string: "62.1"))
         XCTAssertEqual(MoneyFormatting.currencyString(entry.usdAmount!.decimalValue), "$62.10")
         XCTAssertEqual(MoneyFormatting.plainStorageString(entry.btcAmount!.decimalValue), "0.00000001")
+    }
+
+    func testSalesTaxRoundTripKeepsNullZeroAndValueThroughUpsert() throws {
+        let accountID = UUID()
+        _ = makeAccount(id: accountID)
+        let userID = UUID().uuidString
+
+        let unknownID = UUID()
+        try applySalesTax("null", id: unknownID, accountID: accountID, title: "Unknown tax")
+        let unknown = try entry(titled: "Unknown tax")
+        XCTAssertNil(unknown.salesTaxAmountDecimal)
+        XCTAssertTrue(CloudSyncService.shared.ledgerUpsertPayload(for: unknown, userId: userID)["sales_tax_amount"] is NSNull)
+
+        let exemptID = UUID()
+        try applySalesTax("0", id: exemptID, accountID: accountID, title: "Exempt")
+        let exempt = try entry(titled: "Exempt")
+        XCTAssertEqual(exempt.salesTaxAmountDecimal, Decimal(string: "0"))
+        XCTAssertEqual(CloudSyncService.shared.ledgerUpsertPayload(for: exempt, userId: userID)["sales_tax_amount"] as? String, "0")
+
+        let taxedID = UUID()
+        try applySalesTax("1.25", id: taxedID, accountID: accountID, title: "Hardware")
+        let taxed = try entry(titled: "Hardware")
+        XCTAssertEqual(taxed.salesTaxAmountDecimal, Decimal(string: "1.25"))
+
+        taxed.salesTaxAmountDecimal = Decimal(string: "1.25")
+        let viewModel = AccountViewModel(context: context)
+        viewModel.updateLedgerEntry(
+            taxed,
+            date: taxed.date ?? Date(),
+            title: "Hardware store",
+            btcAmount: nil,
+            usdAmount: taxed.usdAmountDecimal,
+            btcPrice: nil,
+            isReconciled: true,
+            notes: "late november",
+            category: taxed.category,
+            feeAmount: nil,
+            salesTaxAmount: taxed.salesTaxAmountDecimal
+        )
+        let edited = try entry(titled: "Hardware store")
+        XCTAssertEqual(edited.salesTaxAmountDecimal, Decimal(string: "1.25"))
+        let payload = CloudSyncService.shared.ledgerUpsertPayload(for: edited, userId: userID)
+        XCTAssertEqual(payload["title"] as? String, "Hardware store")
+        XCTAssertEqual(payload["sales_tax_amount"] as? String, "1.25")
+
+        var omitted = remoteLedgerRow(id: taxedID, accountID: accountID, title: "Hardware store", updatedAt: "2027-01-01T00:00:00Z")
+        omitted.removeValue(forKey: "sales_tax_amount")
+        try CloudSyncService.shared.applyRemoteRow(omitted, entityName: "LedgerEntry", context: context)
+        XCTAssertEqual(try entry(titled: "Hardware store").salesTaxAmountDecimal, Decimal(string: "1.25"))
+    }
+
+    func testMonthlySalesTaxSplitsPersonalAndFlagsBusinessParts() throws {
+        let personal = makeAccount(id: UUID())
+        personal.accountScope = "personal"
+        let business = makeAccount(id: UUID())
+        business.name = "Shop"
+        business.accountScope = "business"
+        let day = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10))!
+
+        addSpend(account: personal, title: "Groceries", usd: 20, tax: Decimal(string: "1.25"), category: "Food", taxCategory: nil, date: day)
+        addSpend(account: personal, title: "Hobby parts", usd: 10, tax: Decimal(string: "0.50"), category: "COGS / Parts", taxCategory: nil, date: day)
+        addSpend(account: business, title: "Brake pads", usd: 40, tax: Decimal(string: "4.00"), category: nil, taxCategory: "COGS / Parts", date: day)
+        addSpend(account: business, title: "Resale bolts", usd: 8, tax: Decimal(0), category: nil, taxCategory: "COGS / Parts", date: day)
+        addSpend(account: business, title: "Unknown vendor", usd: 12, tax: nil, category: nil, taxCategory: "COGS / Parts", date: day)
+        try context.save()
+
+        let reports = ReportsViewModel(context: context, bitcoinPriceService: .shared)
+        let snapshot = reports.makeSnapshot(period: .month, date: day)
+        XCTAssertEqual(snapshot.salesTaxPaid.personal, try XCTUnwrap(Decimal(string: "1.75")))
+        XCTAssertEqual(snapshot.salesTaxPaid.business, try XCTUnwrap(Decimal(string: "4.00")))
+        XCTAssertEqual(snapshot.salesTaxPaid.resaleFlags.map(\.title), ["Brake pads"])
+        XCTAssertEqual(snapshot.salesTaxPaid.resaleFlags.first?.tax, try XCTUnwrap(Decimal(string: "4.00")))
+    }
+
+    private func applySalesTax(_ jsonValue: String, id: UUID, accountID: UUID, title: String) throws {
+        var row = remoteLedgerRow(id: id, accountID: accountID, title: title, updatedAt: "2026-12-13T00:31:27.896532+00:00")
+        let wrapped = try JSONSerialization.jsonObject(with: Data("{\"sales_tax_amount\":\(jsonValue)}".utf8)) as! [String: Any]
+        row["sales_tax_amount"] = wrapped["sales_tax_amount"] ?? NSNull()
+        try CloudSyncService.shared.applyRemoteRow(row, entityName: "LedgerEntry", context: context)
+    }
+
+    private func entry(titled title: String) throws -> LedgerEntry {
+        let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
+        return try XCTUnwrap(try context.fetch(request).first { $0.title == title })
+    }
+
+    private func addSpend(
+        account: Account,
+        title: String,
+        usd: Decimal,
+        tax: Decimal?,
+        category: String?,
+        taxCategory: String?,
+        date: Date
+    ) {
+        let entry = LedgerEntry(context: context)
+        entry.id = UUID()
+        entry.account = account
+        entry.title = title
+        entry.amount = NSDecimalNumber(decimal: usd)
+        entry.usdAmount = NSDecimalNumber(decimal: usd)
+        entry.date = date
+        entry.createdAt = date
+        entry.updatedAt = date
+        entry.isCredit = false
+        entry.entryType = "debit"
+        entry.storedKind = LedgerKind.spend
+        entry.category = category
+        entry.taxCategoryValue = taxCategory ?? ""
+        entry.salesTaxAmountDecimal = tax
+        entry.isBusinessExpenseFlag = account.accountScope == "business"
     }
 }
