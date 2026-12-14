@@ -333,10 +333,10 @@ struct CompactWalletStackedCategoryBarChart: View {
     @EnvironmentObject private var reportsViewModel: ReportsViewModel
     let period: ReportsViewModel.WalletPeriod
     let appeared: Bool
-    var date: Date? = nil
 
     private var categoryBreakdown: [(period: String, categories: [(name: String, amount: Decimal)])] {
-        reportsViewModel.categoryBreakdownByPeriod(period: period, date: date)
+        reportsViewModel.ensureBalanceActivityCache()
+        return reportsViewModel.balanceCategoryBreakdown
     }
 
     private var maxValue: Double {
@@ -381,116 +381,6 @@ struct CompactWalletStackedCategoryBarChart: View {
         .padding(.horizontal, endInset)
         .frame(maxWidth: .infinity)
         .frame(height: chartHeight, alignment: .bottom)
-    }
-}
-
-struct WalletAppleBarChart: View {
-    let labels: [String]
-    let values: [Decimal]
-    let showEveryNthLabel: Int? // For year view, show every Nth label (e.g., 3 = every 3rd month)
-    let comparisonText: String?
-    let comparisonColor: Color
-    let appeared: Bool
-    
-    private let formatter: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = "USD"
-        f.maximumFractionDigits = 0
-        f.minimumFractionDigits = 0
-        return f
-    }()
-    
-    private var maxValue: Double {
-        values.map { ($0 as NSDecimalNumber).doubleValue }.max() ?? 0
-    }
-    
-    private func formatAmount(_ value: Double) -> String {
-        if value >= 1000 {
-            return String(format: "$%.1fk", value / 1000)
-        } else {
-            return formatter.string(from: NSNumber(value: value)) ?? "$0"
-        }
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Chart {
-                ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                    BarMark(
-                        x: .value("Period", label),
-                        y: .value("Amount", (values[i] as NSDecimalNumber).doubleValue)
-                    )
-                    .foregroundStyle(CategoryStyle.appleCardSpectrum)
-                    .cornerRadius(6, style: .continuous)
-                }
-            }
-            .chartXAxis {
-                if let nth = showEveryNthLabel {
-                    // For year view, use explicit values to show only every Nth label
-                    let labelIndices = (0..<labels.count).filter { $0 % nth == 0 }
-                    AxisMarks(values: .automatic) { value in
-                        if let stringValue = value.as(String.self),
-                           let index = labels.firstIndex(of: stringValue),
-                           labelIndices.contains(index) {
-                            AxisValueLabel()
-                                .font(.caption2)
-                        }
-                        // Don't show label for other positions
-                    }
-                } else {
-                    // For week/month, show all labels
-                    AxisMarks(values: .automatic) { _ in
-                        AxisValueLabel()
-                            .font(.caption2)
-                    }
-                }
-            }
-            .chartYAxis {
-                // When there's no data, use sensible default values
-                let maxVal = maxValue > 0 ? max(maxValue, 100) : 100
-                let quarter = maxVal / 4.0
-                // Ensure quarter is at least 25 for readability when there's no data
-                let adjustedQuarter = max(quarter, 25.0)
-                let adjustedMax = maxValue > 0 ? maxVal : 100
-                // Create 4 main values (quarters) and 4 midpoints
-                let mainValues: [Double] = [0, adjustedQuarter, adjustedQuarter * 2, adjustedQuarter * 3, adjustedMax]
-                let midpointValues: [Double] = [adjustedQuarter * 0.5, adjustedQuarter * 1.5, adjustedQuarter * 2.5, adjustedQuarter * 3.5]
-                let allValues = (mainValues + midpointValues).sorted()
-                
-                AxisMarks(position: .trailing, values: allValues) { value in
-                    if let doubleValue = value.as(Double.self) {
-                        // Check if this is a main quarter value
-                        let isMainValue = mainValues.contains { abs($0 - doubleValue) < 0.01 }
-                        
-                        if isMainValue {
-                            // Show label and solid line for main quarter values
-                            AxisValueLabel {
-                                Text(formatAmount(doubleValue))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                                .foregroundStyle(.secondary.opacity(0.3))
-                        } else {
-                            // Show dashed line for midpoints, no label
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 2]))
-                                .foregroundStyle(.secondary.opacity(0.2))
-                        }
-                    }
-                }
-            }
-            .frame(height: 160)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
-            if let compText = comparisonText {
-                Text(compText)
-                    .font(.caption)
-                    .foregroundStyle(comparisonColor)
-            }
-        }
-        .opacity(appeared ? 1 : 0)
-        .scaleEffect(appeared ? 1 : 0.96)
     }
 }
 

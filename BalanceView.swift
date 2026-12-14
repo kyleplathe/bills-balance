@@ -1,75 +1,5 @@
 import SwiftUI
-import Charts
 import UIKit
-
-// Cash register style balance text with digit rotation
-private struct CashRegisterBalanceText: View {
-    let value: String
-    let previousValue: String?
-    let fontSize: CGFloat
-    @State private var displayedValue: String
-    @State private var digitRotations: [Double]
-    
-    init(value: String, previousValue: String?, fontSize: CGFloat) {
-        self.value = value
-        self.previousValue = previousValue
-        self.fontSize = fontSize
-        _displayedValue = State(initialValue: previousValue ?? value)
-        _digitRotations = State(initialValue: Array(repeating: 0, count: value.count))
-    }
-    
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(displayedValue.enumerated()), id: \.offset) { index, char in
-                Text(String(char))
-                    .font(.system(size: fontSize, weight: .bold, design: .rounded))
-                    .rotation3DEffect(
-                        .degrees(digitRotations[safe: index] ?? 0),
-                        axis: (x: 1, y: 0, z: 0),
-                        perspective: 0.3
-                    )
-            }
-        }
-        .onChange(of: value) { oldValue, newValue in
-            if oldValue != newValue {
-                // Animate each digit that changed
-                for (index, newChar) in newValue.enumerated() {
-                    let oldChar = oldValue.count > index ? oldValue[oldValue.index(oldValue.startIndex, offsetBy: index)] : nil
-                    if oldChar != newChar {
-                        // Animate this digit
-                        withAnimation(.easeOut(duration: 0.25).delay(Double(index) * 0.03)) {
-                            digitRotations[index] = 180
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.125 + Double(index) * 0.03) {
-                            if displayedValue.count > index {
-                                let startIndex = displayedValue.startIndex
-                                let charIndex = displayedValue.index(startIndex, offsetBy: index)
-                                displayedValue.replaceSubrange(charIndex...charIndex, with: String(newChar))
-                            }
-                            withAnimation(.easeIn(duration: 0.25)) {
-                                digitRotations[index] = 360
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                digitRotations[index] = 0
-                            }
-                        }
-                    }
-                }
-                // Update displayed value for length changes
-                if newValue.count != displayedValue.count {
-                    displayedValue = newValue
-                    digitRotations = Array(repeating: 0, count: newValue.count)
-                }
-            }
-        }
-    }
-}
-
-extension Collection {
-    subscript(safe index: Index) -> Element? {
-        return indices.contains(index) ? self[index] : nil
-    }
-}
 
 private enum BalancePrivacy {
     static let placeholder = "$••••••"
@@ -114,6 +44,7 @@ struct BalanceView: View {
     @State private var showingCreditCardList = false
     @State private var activityChartAppeared = false
     @State private var selectedRecentTransaction: LedgerEntry?
+    @State private var recentTransactionRows: [LedgerEntry] = []
     
     var body: some View {
         NavigationStack {
@@ -128,10 +59,11 @@ struct BalanceView: View {
                     emptyStateView
                 } else {
                     VStack(spacing: 8) {
-                        summaryChipCards
+                        summaryGrid
                         if !visibleAccounts.isEmpty {
                             accountsSection
                         }
+                        LedgerScopeChip(scope: scopeBinding)
                     }
                     recentTransactionsSection
                 }
@@ -204,6 +136,7 @@ struct BalanceView: View {
         }
         .onAppear {
             accountViewModel.fetchAccounts()
+            reloadRecentTransactions()
             #if DEBUG
             if ScreenshotLaunch.scene == "account" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -235,6 +168,18 @@ struct BalanceView: View {
                     accountViewModel.fetchAccounts()
                 }
             }
+        }
+        .onChange(of: reportsViewModel.ledgerScope) { _, _ in
+            reloadRecentTransactions()
+        }
+        .onChange(of: showInactiveAccounts) { _, _ in
+            reloadRecentTransactions()
+        }
+        .onChange(of: accountViewModel.ledgerRevision) { _, _ in
+            reloadRecentTransactions()
+        }
+        .onChange(of: accountViewModel.accounts.count) { _, _ in
+            reloadRecentTransactions()
         }
     }
     
@@ -301,13 +246,6 @@ struct BalanceView: View {
     }
     
     // MARK: - Summary Chip Cards
-    
-    private var summaryChipCards: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LedgerScopeChip(scope: scopeBinding)
-            summaryGrid
-        }
-    }
 
     private var scopeBinding: Binding<LedgerScope> {
         Binding(
@@ -480,8 +418,7 @@ struct BalanceView: View {
 
                     CompactWalletStackedCategoryBarChart(
                         period: activityPeriod,
-                        appeared: activityChartAppeared,
-                        date: reportsViewModel.presentPeriodAnchor()
+                        appeared: activityChartAppeared
                     )
                 }
             }
@@ -570,7 +507,7 @@ struct BalanceView: View {
     // MARK: - Recent Transactions Section
     
     private var recentTransactionsSection: some View {
-        let transactions = recentTransactions.prefix(5)
+        let transactions = recentTransactionRows
         return Group {
             if !transactions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -632,7 +569,8 @@ struct BalanceView: View {
     }
 
     private var periodSpendingTotal: Decimal {
-        reportsViewModel.periodSpendingTotal(for: activityPeriod)
+        reportsViewModel.ensureBalanceActivityCache()
+        return reportsViewModel.balancePeriodSpending
     }
 
     private var balanceChipSubtitle: String {
@@ -738,13 +676,13 @@ struct BalanceView: View {
         reportsViewModel.lastUsedWalletPeriod
     }
     
-    private var recentTransactions: [LedgerEntry] {
-        accountViewModel.recentTransactions(limit: 20, daysBack: 30)
-            .filter { entry in
-                guard let account = entry.account else { return false }
-                guard reportsViewModel.ledgerScope.matches(account.accountScope) else { return false }
-                return showInactiveAccounts || !account.isHiddenFlag
-            }
+    private func reloadRecentTransactions() {
+        recentTransactionRows = accountViewModel.recentTransactions(
+            limit: 5,
+            daysBack: 30,
+            scope: reportsViewModel.ledgerScope,
+            includeHidden: showInactiveAccounts
+        )
     }
 
 }
@@ -938,14 +876,20 @@ private struct AccountChipCard: View {
     }
 
     private func formatUSD(_ balance: Decimal) -> String {
+        AccountChipMoney.usd.string(from: balance as NSDecimalNumber) ?? "$\(balance)"
+    }
+}
+
+private enum AccountChipMoney {
+    static let usd: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = "USD"
         formatter.currencySymbol = "$"
         formatter.maximumFractionDigits = 2
         formatter.minimumFractionDigits = 2
-        return formatter.string(from: balance as NSDecimalNumber) ?? "$\(balance)"
-    }
+        return formatter
+    }()
 }
 
 private struct CreditCardsListView: View {

@@ -14,7 +14,6 @@ import UserNotifications
 @MainActor
 class BillViewModel: ObservableObject {
     @Published var bills: [Bill] = []
-    @Published private(set) var cloudBills: [SupabaseBill] = []
     
     private let context: NSManagedObjectContext
     private let notificationManager: NotificationManager
@@ -66,46 +65,6 @@ class BillViewModel: ObservableObject {
     /// Reloads the visible list without generating occurrences or running auto-pay.
     func reloadAfterCloudSync() {
         refreshVisibleBillsFromStore()
-    }
-
-    @MainActor
-    func refreshCloudBills() async {
-        guard let billRepository else { return }
-        do {
-            let fetchedCloudBills = try await billRepository.fetchBills()
-            cloudBills = fetchedCloudBills
-            mergeCloudBillsIntoLocal(fetchedCloudBills)
-        } catch {
-            print("Error fetching cloud bills: \(error)")
-        }
-    }
-
-    @MainActor
-    private func mergeCloudBillsIntoLocal(_ remoteBills: [SupabaseBill]) {
-        for remoteBill in remoteBills {
-            let request = NSFetchRequest<Bill>(entityName: "Bill")
-            request.fetchLimit = 1
-            request.predicate = NSPredicate(format: "id == %@", remoteBill.id as CVarArg)
-
-            do {
-                if let existing = try context.fetch(request).first {
-                    remoteBill.apply(to: existing)
-                } else {
-                    _ = remoteBill.toUIModel(in: context)
-                }
-            } catch {
-                print("Error merging cloud bill \(remoteBill.id): \(error)")
-            }
-        }
-
-        do {
-            if context.hasChanges {
-                try context.save()
-            }
-            fetchBills(skipAutoPay: true)
-        } catch {
-            print("Error saving merged cloud bills: \(error)")
-        }
     }
     
     func attachAccountViewModel(_ accountViewModel: AccountViewModel) {

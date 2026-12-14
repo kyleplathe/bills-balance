@@ -694,7 +694,7 @@ struct AccountDetailView: View {
     }
     
     private var pendingIncomeTotal: Decimal {
-        let entries = accountViewModel.ledgerEntries(for: account)
+        let entries = accountTransactions
         if account.currencyCode == "BTC" {
             return entries.reduce(Decimal.zero) { partial, entry in
                 guard !entry.isReconciledFlag, entry.isCredit else { return partial }
@@ -726,7 +726,7 @@ struct AccountDetailView: View {
         // Pending balance = sum of unreconciled (unchecked) transactions
         // This represents transactions that haven't been reconciled yet
         // In checkbook terms: these are pending transactions that haven't cleared
-        let entries = accountViewModel.ledgerEntries(for: account)
+        let entries = accountTransactions
         if account.currencyCode == "BTC" {
             // For BTC accounts: use signedAmountInCurrency which handles conversion properly
             let unreconciledSum = entries.reduce(Decimal.zero) { partial, entry in
@@ -781,7 +781,7 @@ struct AccountDetailView: View {
         
         if account.currencyCode == "BTC" {
             // Check if pending balance is in USD (from transactions without sats)
-            let entries = accountViewModel.ledgerEntries(for: account)
+            let entries = accountTransactions
             let hasUnreconciledWithoutSats = entries.contains { entry in
                 !entry.isReconciledFlag && entry.btcAmountDecimal == 0 && entry.usdAmountDecimal > 0
             }

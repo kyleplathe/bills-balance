@@ -16,7 +16,6 @@
 		DE57A1042F08AA0002 /* StatementClearImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57A1032F08AA0002 /* StatementClearImportSheet.swift */; };
 		DE57B0012F08BB0001 /* TransactionCSVParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57B0022F08BB0001 /* TransactionCSVParser.swift */; };
 		DE57E0052F08EE0001 /* FeeParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57E0042F08EE0001 /* FeeParsing.swift */; };
-		DE57F0012F09FF0001 /* LiveDateTimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE57F0022F09FF0001 /* LiveDateTimeView.swift */; };
 		DE5E0D092FDC8C0A004756CF /* SupabaseSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D082FDC8C0A004756CF /* SupabaseSupport.swift */; };
 		DE5E0D0B2FDC8C24004756CF /* CoreDataConvenience.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5E0D0A2FDC8C24004756CF /* CoreDataConvenience.swift */; };
 		DE61A2012FDC9101004756CF /* RecurrenceCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A1012FDC9101004756CF /* RecurrenceCalculator.swift */; };
@@ -109,7 +108,6 @@
 		DE57A1032F08AA0002 /* StatementClearImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatementClearImportSheet.swift; sourceTree = "<group>"; };
 		DE57B0022F08BB0001 /* TransactionCSVParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionCSVParser.swift; sourceTree = "<group>"; };
 		DE57E0042F08EE0001 /* FeeParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeeParsing.swift; sourceTree = "<group>"; };
-		DE57F0022F09FF0001 /* LiveDateTimeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDateTimeView.swift; sourceTree = "<group>"; };
 		DE5E0D082FDC8C0A004756CF /* SupabaseSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseSupport.swift; sourceTree = "<group>"; };
 		DE5E0D0A2FDC8C24004756CF /* CoreDataConvenience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreDataConvenience.swift; sourceTree = "<group>"; };
 		DE61A1012FDC9101004756CF /* RecurrenceCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecurrenceCalculator.swift; sourceTree = "<group>"; };
@@ -212,7 +210,6 @@
 				DED579B22F06D6AD00FBBEDC /* ManualTransactionEntrySheet.swift */,
 				DED579B42F06D6AE00FBBEDC /* AccountDetailView.swift */,
 				DED579B62F06D6AF00FBBEDC /* TransferSheet.swift */,
-				DE57F0022F09FF0001 /* LiveDateTimeView.swift */,
 				DED579AD2F06C25C00FBBEDC /* ManageBillsView.swift */,
 				DE546C272F04AEAE004F8E56 /* CategoryManager.swift */,
 				DE546C2A2F04AEB00048E56 /* CategorySuggester.swift */,
@@ -525,7 +522,6 @@
 				DE5E0D092FDC8C0A004756CF /* SupabaseSupport.swift in Sources */,
 				DED579B32F06D6AE00FBBEDC /* AccountDetailView.swift in Sources */,
 				DED579B52F06D6AF00FBBEDC /* TransferSheet.swift in Sources */,
-				DE57F0012F09FF0001 /* LiveDateTimeView.swift in Sources */,
 				DE57A0042F08AA0001 /* StatementImportSheet.swift in Sources */,
 				DE57A1042F08AA0002 /* StatementClearImportSheet.swift in Sources */,
 				DE57B0012F08BB0001 /* TransactionCSVParser.swift in Sources */,

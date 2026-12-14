@@ -130,7 +130,13 @@ struct ReportsView: View {
                 await reportsViewModel.loadUsdBtcReport()
             }
         }
-        .onAppear(perform: handleAppear)
+        .onAppear {
+            reportsViewModel.setActivityVisible(true)
+            handleAppear()
+        }
+        .onDisappear {
+            reportsViewModel.setActivityVisible(false)
+        }
         .onChange(of: selectedAnchor) { _, newValue in
             if let newValue {
                 handleAnchorChange(newValue)
@@ -153,9 +159,6 @@ struct ReportsView: View {
             if walletPeriod == .week, !isRecenteringPager {
                 reportsViewModel.loadWeekReport()
             }
-        }
-        .onChange(of: reportsViewModel.ledgerScope) { _, _ in
-            reportsViewModel.refresh()
         }
         .navigationDestination(isPresented: $showingTaxReport) {
             TaxExpenseReportView()
@@ -307,7 +310,7 @@ struct ReportsView: View {
     @ViewBuilder
     private func periodCards(from snapshot: ActivityPeriodSnapshot) -> some View {
         WalletTotalSpendingAppleCard(
-            expenses: reportsViewModel.periodSpendingTotal(for: snapshot.period, date: snapshot.anchorDate),
+            expenses: snapshot.totalSpending,
             previousPeriodExpenses: snapshot.previousComparableSpending,
             periodType: snapshot.period,
             appeared: appeared,

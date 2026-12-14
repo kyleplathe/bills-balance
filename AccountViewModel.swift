@@ -21,7 +21,13 @@ class AccountViewModel: ObservableObject {
     
     private let context: NSManagedObjectContext
     private var cachedCategoryUsage: [String: (count: Int, lastUsed: Date)]?
+    private var nativeBalanceCache: [NSManagedObjectID: Decimal] = [:]
+    /// Bumped when an account or ledger row changes so balance cards reread cached totals.
+    @Published private(set) var ledgerRevision = 0
     private var cloudSyncObserver: NSObjectProtocol?
+    private var ledgerChangeObserver: NSObjectProtocol?
+    /// Set while a balance is being totaled so faulting ledger rows does not clear the cache.
+    private nonisolated(unsafe) var isReadingBalances = false
 
     init(context: NSManagedObjectContext) {
         self.context = context
@@ -31,11 +37,15 @@ class AccountViewModel: ObservableObject {
         }
         refreshLedgerEntries()
         observeCloudSync()
+        observeLedgerChanges()
     }
 
     deinit {
         if let cloudSyncObserver {
             NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+        if let ledgerChangeObserver {
+            NotificationCenter.default.removeObserver(ledgerChangeObserver)
         }
     }
 
@@ -51,6 +61,37 @@ class AccountViewModel: ObservableObject {
         }
     }
 
+    private func observeLedgerChanges() {
+        ledgerChangeObserver = NotificationCenter.default.addObserver(
+            forName: .NSManagedObjectContextObjectsDidChange,
+            object: context,
+            queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            guard !self.isReadingBalances else { return }
+            guard Self.notificationAffectsBalances(note) else { return }
+            Task { @MainActor in
+                self.invalidateBalanceCache()
+            }
+        }
+    }
+
+    private nonisolated static func notificationAffectsBalances(_ note: Notification) -> Bool {
+        let keys = [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]
+        for key in keys {
+            guard let objects = note.userInfo?[key] as? Set<NSManagedObject> else { continue }
+            if objects.contains(where: { $0.entity.name == "LedgerEntry" || $0.entity.name == "Account" }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func invalidateBalanceCache() {
+        nativeBalanceCache.removeAll()
+        ledgerRevision &+= 1
+    }
+
     /// Refaults accounts so balances recompute from ledger rows a pull just saved.
     func reloadAfterCloudSync() {
         context.processPendingChanges()
@@ -59,6 +100,7 @@ class AccountViewModel: ObservableObject {
         for account in stored {
             context.refresh(account, mergeChanges: true)
         }
+        invalidateBalanceCache()
         fetchAccounts()
         refreshLedgerEntries()
         invalidateCategoryUsageCache()
@@ -300,6 +342,17 @@ class AccountViewModel: ObservableObject {
     }
     
     func totalBalance(for account: Account) -> Decimal {
+        if let cached = nativeBalanceCache[account.objectID] {
+            return cached
+        }
+        isReadingBalances = true
+        defer { isReadingBalances = false }
+        let balance = calculatedTotalBalance(for: account)
+        nativeBalanceCache[account.objectID] = balance
+        return balance
+    }
+
+    private func calculatedTotalBalance(for account: Account) -> Decimal {
         let entries = account.ledgerEntries as? Set<LedgerEntry> ?? []
         if account.currencyCode == "BTC" {
             // For BTC accounts, use BTC amounts from transactions
@@ -492,7 +545,9 @@ class AccountViewModel: ObservableObject {
         
         do {
             let entries = try context.fetch(request)
+            #if DEBUG
             print("AccountViewModel: Fetched \(entries.count) ledger entries for account: \(account.name ?? "Unknown")")
+            #endif
             return entries
         } catch {
             print("Error fetching ledger entries for account: \(error)")
@@ -1480,6 +1535,7 @@ class AccountViewModel: ObservableObject {
     }
     
     func refreshData() {
+        invalidateBalanceCache()
         fetchAccounts()
         refreshLedgerEntries()
         invalidateCategoryUsageCache()
@@ -1491,15 +1547,33 @@ class AccountViewModel: ObservableObject {
     ///   - limit: Maximum number of transactions to return (default: 5)
     ///   - daysBack: Number of days to look back (default: 30, nil = no limit)
     /// - Returns: Array of ledger entries sorted by date descending (most recent first)
-    func recentTransactions(limit: Int = 5, daysBack: Int? = 30) -> [LedgerEntry] {
+    func recentTransactions(
+        limit: Int = 5,
+        daysBack: Int? = 30,
+        scope: LedgerScope = .all,
+        includeHidden: Bool = true
+    ) -> [LedgerEntry] {
         let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
         
         // Build predicate for date range if specified
-        var predicates: [NSPredicate] = []
+        var predicates: [NSPredicate] = [
+            NSPredicate(format: "account != nil")
+        ]
         if let daysBack = daysBack {
             let calendar = Calendar.current
             let startDate = calendar.date(byAdding: .day, value: -daysBack, to: Date()) ?? Date.distantPast
             predicates.append(NSPredicate(format: "date >= %@", startDate as NSDate))
+        }
+        switch scope {
+        case .all:
+            break
+        case .business:
+            predicates.append(NSPredicate(format: "account.accountScope == %@", "business"))
+        case .personal:
+            predicates.append(NSPredicate(format: "account.accountScope == nil OR account.accountScope != %@", "business"))
+        }
+        if !includeHidden {
+            predicates.append(NSPredicate(format: "account.isHidden == NO"))
         }
         
         if !predicates.isEmpty {
