@@ -21,6 +21,20 @@ extension LedgerEntry {
         feeAmount?.decimalValue ?? .zero
     }
 
+    /// USD sales tax included in the entry amount. Nil is unknown, zero is exempt.
+    var salesTaxAmountDecimal: Decimal? {
+        get { salesTaxAmount?.decimalValue }
+        set { salesTaxAmount = newValue.map { NSDecimalNumber(decimal: $0) } }
+    }
+
+    /// Tax counted in reports. A stored value wins, including zero. Notes are only a fallback while the column is still unknown.
+    var countedSalesTax: Decimal {
+        if let stored = salesTaxAmountDecimal {
+            return stored < 0 ? 0 : stored
+        }
+        return FeeParsing.salesTaxFromNotes(notes)
+    }
+
     func amountInCurrency(for account: Account) -> Decimal {
         if account.currencyCode == "BTC" {
             if btcAmountDecimal != .zero {

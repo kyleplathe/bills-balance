@@ -60,6 +60,7 @@ struct ExportedLedgerEntry: Codable {
     var btcPriceAtTransaction: Decimal?
     var feeAmount: Decimal?
     var billId: UUID?
+    var salesTaxAmount: Decimal?
 }
 
 struct ExportedBill: Codable {
@@ -124,7 +125,8 @@ enum AccountExportService {
                         usdAmount: entry.usdAmount?.decimalValue,
                         btcPriceAtTransaction: entry.btcPriceAtTransaction?.decimalValue,
                         feeAmount: entry.feeAmount?.decimalValue,
-                        billId: entry.bill?.id
+                        billId: entry.bill?.id,
+                        salesTaxAmount: entry.salesTaxAmountDecimal
                     )
                 }
             return ExportedAccount(
@@ -393,6 +395,7 @@ enum AccountExportService {
                 if let fee = exportedEntry.feeAmount {
                     entry.feeAmount = NSDecimalNumber(decimal: fee)
                 }
+                entry.salesTaxAmountDecimal = exportedEntry.salesTaxAmount
                 entry.account = account
             }
         }

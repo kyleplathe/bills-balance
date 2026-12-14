@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { cardNetLabel, normalizeTitle, spendingTotal } from "../src/counting"
-import { tools, toolListPayload } from "../src/tools"
+import { salesTaxForWrite, tools, toolListPayload } from "../src/tools"
 
 describe("spending rules", () => {
   it("counts a card purchase plus the checking payment once", () => {
@@ -46,6 +46,21 @@ describe("tool schemas", () => {
     expect(reads.some((tool) => tool.name === "spending_summary")).toBe(true)
     expect(writes.some((tool) => tool.name === "record_card_payment")).toBe(true)
     expect(writes.every((tool) => tool.annotations.readOnlyHint === false)).toBe(true)
+  })
+
+  it("accepts sales tax on ledger writes and keeps null distinct from zero", () => {
+    const add = tools.find((tool) => tool.name === "add_ledger_entry")
+    const batch = tools.find((tool) => tool.name === "batch_upsert_ledger_entries")
+    const properties = add?.inputSchema.properties as Record<string, unknown>
+    expect(properties.sales_tax_amount).toBeTruthy()
+    expect(batch?.description).toContain("sales_tax_amount")
+    expect(salesTaxForWrite(undefined)).toBeNull()
+    expect(salesTaxForWrite(null)).toBeNull()
+    expect(salesTaxForWrite("")).toBeNull()
+    expect(salesTaxForWrite(0)).toBe(0)
+    expect(salesTaxForWrite("0")).toBe(0)
+    expect(salesTaxForWrite("1.25")).toBe(1.25)
+    expect(salesTaxForWrite(1.25)).toBe(1.25)
   })
 
   it("exposes whoami and sync_status", () => {

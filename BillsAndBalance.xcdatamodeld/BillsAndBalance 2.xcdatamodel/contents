@@ -75,6 +75,7 @@
         <attribute name="usdAmount" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
         <attribute name="btcPriceAtTransaction" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
         <attribute name="feeAmount" optional="YES" attributeType="Decimal" defaultValueString="0.0" usesScalarValueType="NO"/>
+        <attribute name="salesTaxAmount" optional="YES" attributeType="Decimal" usesScalarValueType="NO"/>
 
         <attribute name="updatedAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
         <attribute name="merchantName" optional="YES" attributeType="String"/>

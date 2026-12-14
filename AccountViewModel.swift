@@ -866,7 +866,8 @@ class AccountViewModel: ObservableObject {
                         isBusinessExpense: Bool? = nil,
                         taxCategory: String? = nil,
                         receiptNote: String? = nil,
-                        transferGroupId: UUID? = nil) -> LedgerEntry {
+                        transferGroupId: UUID? = nil,
+                        salesTaxAmount: Decimal? = nil) -> LedgerEntry {
         let entry = LedgerEntry(context: context)
         entry.id = UUID()
         entry.title = title
@@ -950,6 +951,7 @@ class AccountViewModel: ObservableObject {
         if let fee = feeAmount {
             entry.feeAmount = NSDecimalNumber(decimal: fee.magnitude)
         }
+        entry.salesTaxAmountDecimal = salesTaxAmount
         
         // Store paycheck reference separately (not in user-visible notes)
         // Since we can't add a relationship without Core Data migration,
@@ -1084,7 +1086,8 @@ class AccountViewModel: ObservableObject {
                            feeAmount: Decimal? = nil,
                            isBusinessExpense: Bool? = nil,
                            taxCategory: String? = nil,
-                           receiptNote: String? = nil) {
+                           receiptNote: String? = nil,
+                           salesTaxAmount: Decimal?) {
         entry.date = date
         entry.title = title
         entry.notes = notes
@@ -1125,6 +1128,7 @@ class AccountViewModel: ObservableObject {
         if let fee = feeAmount {
             entry.feeAmount = NSDecimalNumber(decimal: fee.magnitude)
         }
+        entry.salesTaxAmountDecimal = salesTaxAmount
         if let isBusinessExpense { entry.isBusinessExpenseFlag = isBusinessExpense }
         if let taxCategory { entry.taxCategoryValue = taxCategory }
         if let receiptNote { entry.receiptNoteValue = receiptNote }

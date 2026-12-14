@@ -323,6 +323,9 @@ struct ReportsView: View {
                 selectedCategory = "Income"
             }
         )
+        if snapshot.period == .month, !snapshot.salesTaxPaid.isEmpty {
+            SalesTaxPaidCard(summary: snapshot.salesTaxPaid)
+        }
         if snapshot.period == .month {
             CreditCardMonthCards(
                 reports: reportsViewModel.creditCardMonthReports(for: snapshot.anchorDate),
