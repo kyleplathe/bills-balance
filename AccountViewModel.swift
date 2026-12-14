@@ -1439,7 +1439,7 @@ class AccountViewModel: ObservableObject {
         if let set = raw as? Set<LedgerEntry> {
             entries = Array(set)
         } else {
-            entries = (raw as? NSSet)?.compactMap { $0 as? LedgerEntry } ?? []
+            entries = raw.compactMap { $0 as? LedgerEntry }
         }
         for entry in entries {
             if let id = entry.id {

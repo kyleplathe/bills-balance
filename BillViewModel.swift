@@ -491,7 +491,7 @@ class BillViewModel: ObservableObject {
         if let set = bill.ledgerEntries as? Set<LedgerEntry> {
             return Array(set)
         }
-        if let set = bill.ledgerEntries as? NSSet {
+        if let set = bill.ledgerEntries {
             return set.compactMap { $0 as? LedgerEntry }
         }
         return []
