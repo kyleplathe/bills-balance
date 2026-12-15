@@ -24,6 +24,10 @@ const ledgerFields = {
   is_business_expense: { type: "boolean" },
   tax_category: { type: "string" },
   receipt_note: { type: "string" },
+  sales_tax_amount: {
+    type: "string",
+    description: "USD sales tax included in amount. 0 means exempt. Omit or null when unknown.",
+  },
   btc_amount: money,
   usd_amount: money,
   btc_price_at_transaction: money,
@@ -92,6 +96,7 @@ export const tools: ToolDef[] = [
     id: uuid, expected_updated_at: { type: "string" }, name: { type: "string" }, amount: money, due_day: day,
     account_id: uuid, recurrence_type: { type: "string" }, recurrence_interval: { type: "integer" },
     category: { type: "string" }, notes: { type: "string" }, auto_pay: { type: "boolean" }, is_paid: { type: "boolean" },
+    track_in_bitcoin: { type: "boolean" },
   }, ["id"], false),
   tool("mark_bill_paid", "Mark a bill paid or unpaid.", { id: uuid, is_paid: { type: "boolean" }, expected_updated_at: { type: "string" } }, ["id", "is_paid"], false),
   tool("delete_bill", "Confirm with the user before calling this. Permanently delete one bill.", { id: uuid, expected_updated_at: { type: "string" } }, ["id"], false),
@@ -105,7 +110,7 @@ export const tools: ToolDef[] = [
     recurrence_interval: { type: "integer" }, notes: { type: "string" },
   }, ["id"], false),
   tool("delete_income", "Confirm with the user before calling this. Permanently delete one income schedule.", { id: uuid, expected_updated_at: { type: "string" } }, ["id"], false),
-  tool("add_ledger_entry", "Add a ledger entry. Credits increase the balance. Debits decrease it. On a business account, omit is_business_expense to default it to true.", {
+  tool("add_ledger_entry", "Add a ledger entry. Credits increase the balance. Debits decrease it. On a business account, omit is_business_expense to default it to true. sales_tax_amount is USD included in amount: 0 means exempt, omit or null when unknown.", {
     account_id: uuid, title: { type: "string" }, amount: money, entry_day: day, is_credit: { type: "boolean" },
     is_reconciled: { type: "boolean" }, category: { type: "string" }, notes: { type: "string" }, bill_id: uuid,
     fee_amount: money, ...ledgerFields,
@@ -131,7 +136,7 @@ export const tools: ToolDef[] = [
   tool("set_reconciled", "Mark ledger entries reconciled or not, in one call.", {
     ids: { type: "array", items: uuid }, is_reconciled: { type: "boolean" },
   }, ["ids", "is_reconciled"], false),
-  tool("batch_upsert_ledger_entries", "Upsert ledger rows keyed on (account_id, external_id). dry_run writes nothing and returns would-insert, would-update, and fuzzy duplicates (same amount and normalized title within 3 days). A repeat with the same external_id updates in place.", {
+  tool("batch_upsert_ledger_entries", "Upsert ledger rows keyed on (account_id, external_id). dry_run writes nothing and returns would-insert, would-update, and fuzzy duplicates (same amount and normalized title within 3 days). A repeat with the same external_id updates in place. Each entry may include sales_tax_amount (USD included in amount; 0 = exempt, null = unknown). Omit sales_tax_amount to keep the stored value.", {
     entries: { type: "array", items: { type: "object" } }, dry_run: { type: "boolean" },
   }, ["entries"], false),
 ]
@@ -152,6 +157,13 @@ async function profileZone(env: Env, userId: string): Promise<string> {
 function num(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number(value ?? 0)
   return Number.isFinite(parsed) ? parsed : 0
+}
+
+/** Null and a blank value stay unknown. Zero stays exempt. */
+export function salesTaxForWrite(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null
+  const parsed = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
 }
 
 export async function callTool(env: Env, session: Session, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -235,6 +247,7 @@ export async function callTool(env: Env, session: Session, name: string, args: R
         method: "POST",
         body: JSON.stringify({
           user_id: userId, name: args.name, amount: num(args.amount), due_day: args.due_day,
+          due_date: typeof args.due_day === "string" ? `${args.due_day}T00:00:00Z` : null,
           account_id: args.account_id ?? null, recurrence_type: args.recurrence_type ?? "none",
           recurrence_interval: args.recurrence_interval ?? 0, category: args.category ?? null,
           notes: args.notes ?? null, auto_pay: args.auto_pay ?? false, updated_at: now,
@@ -243,8 +256,11 @@ export async function callTool(env: Env, session: Session, name: string, args: R
     case "update_bill":
     case "mark_bill_paid": {
       const patch: Record<string, unknown> = { updated_at: now }
-      if (name === "mark_bill_paid") patch.is_paid = args.is_paid
-      for (const key of ["name", "due_day", "account_id", "recurrence_type", "recurrence_interval", "category", "notes", "auto_pay", "is_paid"]) {
+      if (name === "mark_bill_paid") {
+        patch.is_paid = args.is_paid === true
+        patch.paid_date = args.is_paid === true ? now : null
+      }
+      for (const key of ["name", "due_day", "account_id", "recurrence_type", "recurrence_interval", "category", "notes", "auto_pay", "is_paid", "track_in_bitcoin"]) {
         if (args[key] !== undefined && name === "update_bill") patch[key] = key === "amount" ? num(args[key]) : args[key]
       }
       if (args.amount !== undefined && name === "update_bill") patch.amount = num(args.amount)
@@ -295,6 +311,7 @@ export async function callTool(env: Env, session: Session, name: string, args: R
           notes: args.notes ?? null,
           bill_id: args.bill_id ?? null,
           fee_amount: num(args.fee_amount),
+          sales_tax_amount: salesTaxForWrite(args.sales_tax_amount),
           merchant_name: args.merchant_name ?? null,
           kind: args.kind ?? "spend",
           external_id: args.external_id ?? null,
@@ -320,6 +337,7 @@ export async function callTool(env: Env, session: Session, name: string, args: R
       }
       if (args.amount !== undefined) patch.amount = num(args.amount)
       if (args.fee_amount !== undefined) patch.fee_amount = num(args.fee_amount)
+      if (args.sales_tax_amount !== undefined) patch.sales_tax_amount = salesTaxForWrite(args.sales_tax_amount)
       if (typeof args.entry_day === "string") patch.entry_date = `${args.entry_day}T00:00:00Z`
       const expected = typeof args.expected_updated_at === "string" ? `&updated_at=eq.${encodeURIComponent(args.expected_updated_at)}` : ""
       return userRest(env, userId, `ledger_entries?id=eq.${args.id}${expected}`, { method: "PATCH", body: JSON.stringify(patch) })

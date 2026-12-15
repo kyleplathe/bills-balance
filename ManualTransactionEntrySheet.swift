@@ -72,22 +72,27 @@ struct TransactionEditorSheet: View {
         _isBusinessExpense = State(initialValue: entry.isBusinessExpenseFlag)
         _taxCategory = State(initialValue: entry.taxCategoryValue)
         _receiptNote = State(initialValue: entry.receiptNoteValue)
-        _notes = State(initialValue: entry.notes ?? "")
+        _notes = State(initialValue: FeeParsing.removingSalesTaxNote(from: entry.notes) ?? "")
         _category = State(initialValue: entry.category ?? "")
         _date = State(initialValue: entry.date ?? Date())
 
         let absUSD = abs(entry.usdAmountDecimal)
         let fee = entry.feeAmountDecimal
-        let tax = FeeParsing.salesTaxFromNotes(entry.notes)
+        let tax: Decimal = {
+            if let stored = entry.salesTaxAmountDecimal { return stored }
+            return FeeParsing.salesTaxFromNotes(entry.notes)
+        }()
         let attributed = fee + tax
         let principal: Decimal
         if attributed > 0, attributed < absUSD {
             principal = absUSD - attributed
-            _feeAmountString = State(initialValue: fee > 0 ? MoneyFormatting.format(fee, kind: .usd) : "")
-            _salesTaxString = State(initialValue: tax > 0 ? MoneyFormatting.format(tax, kind: .usd) : "")
         } else {
             principal = absUSD
-            _feeAmountString = State(initialValue: fee > 0 ? MoneyFormatting.format(fee, kind: .usd) : "")
+        }
+        _feeAmountString = State(initialValue: fee > 0 ? MoneyFormatting.format(fee, kind: .usd) : "")
+        if let stored = entry.salesTaxAmountDecimal {
+            _salesTaxString = State(initialValue: MoneyFormatting.format(stored, kind: .usd))
+        } else {
             _salesTaxString = State(initialValue: tax > 0 ? MoneyFormatting.format(tax, kind: .usd) : "")
         }
         if principal != .zero {
@@ -144,13 +149,22 @@ struct TransactionEditorSheet: View {
         MoneyFormatting.parse(feeAmountString, kind: .usd) ?? 0
     }
 
-    private var parsedSalesTax: Decimal {
-        MoneyFormatting.parse(salesTaxString, kind: .usd) ?? 0
+    private var parsedSalesTax: Decimal? {
+        let trimmed = salesTaxString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return MoneyFormatting.parse(salesTaxString, kind: .usd)
+    }
+
+    private var showsResaleExemptionWarning: Bool {
+        guard let tax = parsedSalesTax, tax > 0 else { return false }
+        let business = isBusinessExpense || account?.accountScope == "business"
+        guard business else { return false }
+        return taxCategory == "COGS / Parts" || category == "COGS / Parts"
     }
 
     private var totalUSD: Decimal? {
         guard let amount = parsedAmount, amount > 0 else { return nil }
-        return amount + parsedFee + parsedSalesTax
+        return amount + parsedFee + (parsedSalesTax ?? 0)
     }
 
     private var canSave: Bool {
@@ -191,7 +205,7 @@ struct TransactionEditorSheet: View {
                         isCredit: $isCredit,
                         isFocused: $isAmountFocused
                     )
-                    if let total = totalUSD, (parsedFee > 0 || parsedSalesTax > 0) {
+                    if let total = totalUSD, (parsedFee > 0 || (parsedSalesTax ?? 0) > 0) {
                         HStack {
                             Text("Total")
                             Spacer()
@@ -209,14 +223,30 @@ struct TransactionEditorSheet: View {
                     if isDigitalWalletAccount { autoCalculateFee() }
                 }
 
-                if showsFeeFields, !isCredit {
-                    Section {
+                Section {
+                    HStack {
+                        Text("Sales tax")
+                        Spacer()
                         MoneyTextField(
                             text: $salesTaxString,
                             kind: .usd,
-                            placeholder: "Sales tax (optional)",
-                            accessibilityLabel: "Sales tax"
+                            placeholder: "Optional",
+                            accessibilityLabel: "Sales tax",
+                            textAlignment: .trailing
                         )
+                        .frame(maxWidth: 160)
+                    }
+                    if showsResaleExemptionWarning {
+                        Text("COGS / Parts is usually sales-tax exempt under MN ST3.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                } footer: {
+                    Text("Included in the amount. Leave blank when unknown, or enter 0 when exempt.")
+                }
+
+                if showsFeeFields, !isCredit {
+                    Section {
                         MoneyTextField(
                             text: $feeAmountString,
                             kind: .usd,
@@ -230,9 +260,9 @@ struct TransactionEditorSheet: View {
                                 .font(.caption)
                         }
                     } header: {
-                        Text("Tax & Fees")
+                        Text("Fee")
                     } footer: {
-                        Text("Bill or purchase amount stays separate. Add sales tax or fees when they settle.")
+                        Text("Bill or purchase amount stays separate. Add a fee when it settles.")
                     }
                 }
 
@@ -442,7 +472,7 @@ struct TransactionEditorSheet: View {
         let signedPrincipal = isCredit ? amount : -amount
         let fee = parsedFee
         let tax = parsedSalesTax
-        let total = amount + fee + tax
+        let total = amount + fee + (tax ?? 0)
         let signedTotal = isCredit ? total : -total
 
         switch mode {
@@ -453,13 +483,12 @@ struct TransactionEditorSheet: View {
         }
     }
 
-    private func composedNotes(salesTax: Decimal) -> String? {
-        let base = notes.isEmpty ? nil : notes
-        return FeeParsing.appendingSalesTaxNote(to: base, tax: salesTax)
+    private func cleanedNotes() -> String? {
+        FeeParsing.removingSalesTaxNote(from: notes.isEmpty ? nil : notes)
     }
 
-    private func saveNew(account: Account, title: String, signedPrincipal: Decimal, signedTotal: Decimal, fee: Decimal, salesTax: Decimal, category: String?) {
-        let entryNotes = composedNotes(salesTax: salesTax)
+    private func saveNew(account: Account, title: String, signedPrincipal: Decimal, signedTotal: Decimal, fee: Decimal, salesTax: Decimal?, category: String?) {
+        let entryNotes = cleanedNotes()
         if isBTCAccount {
             let satsAmount = MoneyFormatting.btcAmount(fromInput: satsAmountString, displayFormat: account.btcDisplayFormat ?? "sats")
             let btcPrice: Decimal? = {
@@ -483,7 +512,8 @@ struct TransactionEditorSheet: View {
                 isCreditOverride: isCredit,
                 isBusinessExpense: isBusinessExpense,
                 taxCategory: taxCategory.isEmpty ? nil : taxCategory,
-                receiptNote: receiptNote.isEmpty ? nil : receiptNote
+                receiptNote: receiptNote.isEmpty ? nil : receiptNote,
+                salesTaxAmount: salesTax
             )
         } else {
             accountViewModel.addManualEntry(
@@ -500,7 +530,8 @@ struct TransactionEditorSheet: View {
                 isCreditOverride: isCredit,
                 isBusinessExpense: isBusinessExpense,
                 taxCategory: taxCategory.isEmpty ? nil : taxCategory,
-                receiptNote: receiptNote.isEmpty ? nil : receiptNote
+                receiptNote: receiptNote.isEmpty ? nil : receiptNote,
+                salesTaxAmount: salesTax
             )
         }
         accountViewModel.saveContext()
@@ -509,7 +540,7 @@ struct TransactionEditorSheet: View {
         dismiss()
     }
 
-    private func saveEdit(entry: LedgerEntry, title: String, signedPrincipal: Decimal, signedTotal: Decimal, fee: Decimal, salesTax: Decimal, category: String?) {
+    private func saveEdit(entry: LedgerEntry, title: String, signedPrincipal: Decimal, signedTotal: Decimal, fee: Decimal, salesTax: Decimal?, category: String?) {
         guard let account else {
             dismiss()
             return
@@ -534,12 +565,13 @@ struct TransactionEditorSheet: View {
             usdAmount: signedTotal,
             btcPrice: btcPrice,
             isReconciled: isCleared,
-            notes: composedNotes(salesTax: salesTax),
+            notes: cleanedNotes(),
             category: category,
             feeAmount: fee > 0 ? fee : nil,
             isBusinessExpense: isBusinessExpense,
             taxCategory: taxCategory.isEmpty ? nil : taxCategory,
-            receiptNote: receiptNote.isEmpty ? nil : receiptNote
+            receiptNote: receiptNote.isEmpty ? nil : receiptNote,
+            salesTaxAmount: salesTax
         )
 
         ImportTitleRewriteStore.learn(

@@ -105,6 +105,42 @@ extension Account {
 }
 
 extension LedgerEntry {
+    /// JSON shape for `sales_tax_amount`. Null is unknown, zero is exempt, and a positive amount is already included in `amount`.
+    struct Remote: Codable, Equatable {
+        var salesTaxAmount: Decimal?
+
+        init(salesTaxAmount: Decimal? = nil) {
+            self.salesTaxAmount = salesTaxAmount
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case salesTaxAmount = "sales_tax_amount"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.contains(.salesTaxAmount), try !container.decodeNil(forKey: .salesTaxAmount) else {
+                salesTaxAmount = nil
+                return
+            }
+            if let text = try? container.decode(String.self, forKey: .salesTaxAmount) {
+                salesTaxAmount = MoneyFormatting.storageDecimal(fromJSON: text)
+                return
+            }
+            let number = try container.decode(Double.self, forKey: .salesTaxAmount)
+            salesTaxAmount = MoneyFormatting.storageDecimal(fromJSON: number)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            if let salesTaxAmount {
+                try container.encode(MoneyFormatting.plainStorageString(salesTaxAmount), forKey: .salesTaxAmount)
+            } else {
+                try container.encodeNil(forKey: .salesTaxAmount)
+            }
+        }
+    }
+
     var storedKind: String {
         get {
             let raw = (value(forKey: "kind") as? String) ?? ""

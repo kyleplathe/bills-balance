@@ -352,21 +352,39 @@ struct BillListView: View {
     
     @ViewBuilder
     private var deleteBillAlertButtons: some View {
-        Button("Delete", role: .destructive) {
-            if let bill = billToDelete {
-                billViewModel.deleteBill(bill)
-                HapticManager.shared.billDeleted()
+        if let bill = billToDelete, (bill.recurrenceType ?? "none") != "none" {
+            Button("Cancel", role: .cancel) {
+                billToDelete = nil
             }
-            billToDelete = nil
-        }
-        Button("Cancel", role: .cancel) {
-            billToDelete = nil
+            Button("This Bill Only", role: .destructive) {
+                billViewModel.deleteBillOccurrenceOnly(bill)
+                HapticManager.shared.billDeleted()
+                billToDelete = nil
+            }
+            Button("This and Future Bills", role: .destructive) {
+                billViewModel.deleteRecurringBillAndFuture(bill)
+                HapticManager.shared.billDeleted()
+                billToDelete = nil
+            }
+        } else {
+            Button("Delete", role: .destructive) {
+                if let bill = billToDelete {
+                    billViewModel.deleteBill(bill)
+                    HapticManager.shared.billDeleted()
+                }
+                billToDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                billToDelete = nil
+            }
         }
     }
     
     @ViewBuilder
     private var deleteBillAlertMessage: some View {
-        if let bill = billToDelete {
+        if let bill = billToDelete, (bill.recurrenceType ?? "none") != "none" {
+            Text("Do you want to delete just this bill, or delete this bill and all future bills in the series?")
+        } else if let bill = billToDelete {
             Text("Are you sure you want to delete '\(bill.name ?? "this bill")'?")
         }
     }
@@ -1184,7 +1202,7 @@ struct BillListView: View {
             HapticManager.shared.buttonTapped()
             selectedBill = bill
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 billToDelete = bill
                 showingDeleteAlert = true

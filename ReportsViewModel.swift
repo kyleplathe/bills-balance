@@ -41,6 +41,22 @@ struct WeeklyReportData {
 }
 
 /// Self-contained Activity page for one week/month/year, used for Apple Card-style adjacent peek.
+struct SalesTaxResaleFlag: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let tax: Decimal
+}
+
+/// Sales tax already included in spending, split by personal and business.
+struct SalesTaxPaidSummary: Equatable {
+    var personal: Decimal = 0
+    var business: Decimal = 0
+    var resaleFlags: [SalesTaxResaleFlag] = []
+
+    var total: Decimal { personal + business }
+    var isEmpty: Bool { total == 0 && resaleFlags.isEmpty }
+}
+
 struct ActivityPeriodSnapshot {
     let period: ReportsViewModel.WalletPeriod
     let anchorDate: Date
@@ -52,6 +68,7 @@ struct ActivityPeriodSnapshot {
     let isCurrentPeriodInProgress: Bool
     let creditCardSpending: Decimal
     let byCategory: [(name: String, amount: Decimal)]
+    let salesTaxPaid: SalesTaxPaidSummary
 
     var totalSpending: Decimal { expenses + digitalWalletFees }
     var hasActivity: Bool {
@@ -207,8 +224,8 @@ private func calculateDigitalWalletFee(for entry: LedgerEntry, account: Account,
 private func spendingParts(for entry: LedgerEntry, account: Account, btcService: BitcoinPriceService) -> (principal: Decimal, salesTax: Decimal, fee: Decimal) {
     let raw = abs(reportUSDAmount(for: entry, account: account, btcService: btcService))
     let fee = calculateDigitalWalletFee(for: entry, account: account, btcService: btcService)
-    let tax = FeeParsing.salesTaxFromNotes(entry.notes)
-    // Fees and tax are stored in notes/feeAmount and typically baked into usdAmount.
+    let tax = entry.countedSalesTax
+    // The tax column is included in the entry amount. Notes are only a fallback while the column is unknown.
     let attributed = min(raw, fee + tax)
     let principal = max(0, raw - attributed)
     return (principal, min(tax, raw), min(fee, max(0, raw - min(tax, raw))))
@@ -272,6 +289,18 @@ final class ReportsViewModel: ObservableObject {
     private let calendar = Calendar.current
     private var creditCardManager: CreditCardManager?
     private var cloudSyncObserver: NSObjectProtocol?
+    private var ledgerObserver: NSObjectProtocol?
+    /// Set while a cache fill is fetching so that fetch does not invalidate itself.
+    private nonisolated(unsafe) var isRefreshingActivityCache = false
+    private var activityIsVisible = false
+    private var spendingByKey: [ActivityDisplayKey: Decimal] = [:]
+    private var breakdownByKey: [ActivityDisplayKey: ActivityCategoryBreakdown] = [:]
+    private var activityDayStarts: Set<Date>?
+    private var balanceCacheKey: ActivityDisplayKey?
+    private(set) var balancePeriodSpending: Decimal = 0
+    private(set) var balanceCategoryBreakdown: ActivityCategoryBreakdown = []
+    /// Bumped when ledger data changes so Balance redraws and refills the activity cache.
+    @Published private(set) var activityDisplayRevision = 0
 
     init(context: NSManagedObjectContext, bitcoinPriceService: BitcoinPriceService, creditCardManager: CreditCardManager? = nil) {
         self.context = context
@@ -303,11 +332,15 @@ final class ReportsViewModel: ObservableObject {
             usdBtcBillOrder = storedOrder
         }
         observeCloudSync()
+        observeLedgerChanges()
     }
 
     deinit {
         if let cloudSyncObserver {
             NotificationCenter.default.removeObserver(cloudSyncObserver)
+        }
+        if let ledgerObserver {
+            NotificationCenter.default.removeObserver(ledgerObserver)
         }
     }
 
@@ -323,10 +356,98 @@ final class ReportsViewModel: ObservableObject {
         }
     }
 
+    private func observeLedgerChanges() {
+        ledgerObserver = NotificationCenter.default.addObserver(
+            forName: .NSManagedObjectContextObjectsDidChange,
+            object: context,
+            queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            guard !self.isRefreshingActivityCache else { return }
+            guard Self.notificationAffectsLedger(note) else { return }
+            Task { @MainActor in
+                self.invalidateDisplayedActivityCache()
+            }
+        }
+    }
+
+    private nonisolated static func notificationAffectsLedger(_ note: Notification) -> Bool {
+        let keys = [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]
+        for key in keys {
+            guard let objects = note.userInfo?[key] as? Set<NSManagedObject> else { continue }
+            if objects.contains(where: { $0.entity.name == "LedgerEntry" || $0.entity.name == "Account" }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    typealias ActivityCategoryBreakdown = [(period: String, categories: [(name: String, amount: Decimal)])]
+
+    private struct ActivityDisplayKey: Hashable {
+        let period: String
+        let anchor: TimeInterval
+        let scope: String
+        let rateCents: Int
+    }
+
+    private func activityDisplayKey(period: WalletPeriod, date: Date) -> ActivityDisplayKey {
+        let anchor = periodBounds(for: period, date: date).0.timeIntervalSinceReferenceDate
+        let rate = (bitcoinPriceService.btcToUsdRate as NSDecimalNumber).doubleValue
+        return ActivityDisplayKey(
+            period: period.rawValue,
+            anchor: anchor,
+            scope: ledgerScope.rawValue,
+            rateCents: Int((rate * 100).rounded())
+        )
+    }
+
+    private func invalidateDisplayedActivityCache() {
+        spendingByKey.removeAll()
+        breakdownByKey.removeAll()
+        activityDayStarts = nil
+        balanceCacheKey = nil
+        activityDisplayRevision &+= 1
+    }
+
+    private var hasLoadedActivityReport: Bool {
+        monthlyReport != nil || weeklyReport != nil || yearWrapReport != nil
+    }
+
+    private func loadVisibleActivityPeriod() {
+        switch lastUsedWalletPeriod {
+        case .week:
+            loadWeekReport()
+        case .month:
+            loadMonthlyReport()
+        case .year:
+            loadYearWrapReport()
+        }
+    }
+
     /// Reloads Activity when it is already on screen. Skips the first load so a background sync does not blank the report.
     func reloadAfterCloudSync() {
-        guard monthlyReport != nil || weeklyReport != nil || yearWrapReport != nil else { return }
+        invalidateDisplayedActivityCache()
+        guard hasLoadedActivityReport else { return }
         refresh()
+    }
+
+    func setActivityVisible(_ isVisible: Bool) {
+        activityIsVisible = isVisible
+    }
+
+    /// Fills the Balance chip's spending total and compact chart for the current period and scope.
+    /// Later calls with the same period, scope, and Bitcoin rate return immediately.
+    func ensureBalanceActivityCache() {
+        let period = lastUsedWalletPeriod
+        let anchor = presentPeriodAnchor()
+        let key = activityDisplayKey(period: period, date: anchor)
+        guard balanceCacheKey != key else { return }
+        isRefreshingActivityCache = true
+        defer { isRefreshingActivityCache = false }
+        balanceCacheKey = key
+        balancePeriodSpending = periodSpendingTotal(for: period, date: anchor)
+        balanceCategoryBreakdown = categoryBreakdownByPeriod(period: period, date: anchor)
     }
 
     var hasActiveBitcoinDigitalWallet: Bool {
@@ -445,34 +566,35 @@ final class ReportsViewModel: ObservableObject {
         }
     }
     
-    /// Checks if there's data available for a specific period
+    /// Checks if there's data available for a specific period.
+    /// Uses one date-only fetch, then answers later periods from memory.
     func hasDataForPeriod(_ period: WalletPeriod, date: Date) -> Bool {
-        let (start, end): (Date, Date) = {
-            switch period {
-            case .week:
-                let weekStart = startOfWeek(for: date)
-                guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else {
-                    return (weekStart, weekStart)
-                }
-                return (weekStart, weekEnd)
-            case .month:
-                let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
-                guard let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) else {
-                    return (monthStart, monthStart)
-                }
-                return (monthStart, monthEnd)
-            case .year:
-                let year = calendar.component(.year, from: date)
-                let yearStart = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) ?? date
-                guard let yearEnd = calendar.date(byAdding: .year, value: 1, to: yearStart) else {
-                    return (yearStart, yearStart)
-                }
-                return (yearStart, yearEnd)
+        let (start, end) = periodBounds(for: period, date: date)
+        let days = activityDayStartsCache()
+        var day = calendar.startOfDay(for: start)
+        while day < end {
+            if days.contains(day) { return true }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return false
+    }
+
+    private func activityDayStartsCache() -> Set<Date> {
+        if let activityDayStarts { return activityDayStarts }
+        let request = NSFetchRequest<NSDictionary>(entityName: "LedgerEntry")
+        request.resultType = .dictionaryResultType
+        request.propertiesToFetch = ["date"]
+        let rows = (try? context.fetch(request)) ?? []
+        var days = Set<Date>()
+        days.reserveCapacity(rows.count)
+        for row in rows {
+            if let date = row["date"] as? Date {
+                days.insert(calendar.startOfDay(for: date))
             }
-        }()
-        
-        let entries = fetchEntries(from: start, to: end)
-        return !entries.isEmpty
+        }
+        activityDayStarts = days
+        return days
     }
 
     func currentAnchorDate() -> Date {
@@ -528,6 +650,7 @@ final class ReportsViewModel: ObservableObject {
         var expenses: Decimal = 0
         var fees: Decimal = 0
         var byCategory: [String: Decimal] = [:]
+        var salesTaxPaid = SalesTaxPaidSummary()
         let entries = fetchEntries(from: start, to: end)
         for entry in entries {
             let effect = activityEffect(entry)
@@ -540,11 +663,27 @@ final class ReportsViewModel: ObservableObject {
             }
             if effect.salesTax > 0 {
                 byCategory["Sales Tax", default: 0] += effect.salesTax
+                let business = entry.account?.accountScope == "business" || entry.isBusinessExpenseFlag
+                if business {
+                    salesTaxPaid.business += effect.salesTax
+                } else {
+                    salesTaxPaid.personal += effect.salesTax
+                }
+                let taxCategory = entry.taxCategoryValue
+                let spendCategory = entry.category ?? ""
+                if business && (taxCategory == "COGS / Parts" || spendCategory == "COGS / Parts") {
+                    salesTaxPaid.resaleFlags.append(SalesTaxResaleFlag(
+                        id: entry.id?.uuidString ?? entry.objectID.uriRepresentation().absoluteString,
+                        title: entry.title?.isEmpty == false ? entry.title! : "Purchase",
+                        tax: effect.salesTax
+                    ))
+                }
             }
             if effect.fee > 0 {
                 byCategory["Digital Wallet Fees", default: 0] += effect.fee
             }
         }
+        salesTaxPaid.resaleFlags.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         byCategory = byCategory.filter { $0.value > 0 }
         let comparison = comparablePreviousSpending(for: period, date: date)
         return ActivityPeriodSnapshot(
@@ -557,16 +696,22 @@ final class ReportsViewModel: ObservableObject {
             previousComparableSpending: comparison.previous,
             isCurrentPeriodInProgress: comparison.inProgress,
             creditCardSpending: creditCardSpending(for: period, date: date),
-            byCategory: byCategory.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }
+            byCategory: byCategory.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 },
+            salesTaxPaid: salesTaxPaid
         )
     }
 
-    /// Spending total used by both the Balance activity chip and Activity Total Spending.
+    /// Spending total for a period. Repeated calls with the same period, scope, and Bitcoin rate reuse the last result.
     func periodSpendingTotal(for period: WalletPeriod, date: Date? = nil) -> Decimal {
-        let (start, end) = periodBounds(for: period, date: date ?? presentPeriodAnchor())
-        return fetchEntries(from: start, to: end).reduce(Decimal(0)) { sum, entry in
+        let anchor = date ?? presentPeriodAnchor()
+        let key = activityDisplayKey(period: period, date: anchor)
+        if let cached = spendingByKey[key] { return cached }
+        let (start, end) = periodBounds(for: period, date: anchor)
+        let total = fetchEntries(from: start, to: end).reduce(Decimal(0)) { sum, entry in
             sum + activityEffect(entry).netSpending
         }
+        spendingByKey[key] = total
+        return total
     }
 
     func refreshAdjacentSnapshots() {
@@ -636,33 +781,7 @@ final class ReportsViewModel: ObservableObject {
     func setLastUsedWalletPeriod(_ p: WalletPeriod) {
         lastUsedWalletPeriod = p
         UserDefaults.standard.set(p.rawValue, forKey: Self.lastPeriodKey)
-    }
-
-    /// Loads the report matching lastUsedWalletPeriod (week, month, or year).
-    /// - Parameter useCurrentRange: If true (Balance page), fetches current week/month/year only and restores selection afterward. If false (Reports), uses existing selection.
-    func loadReportForLastUsedPeriod(useCurrentRange: Bool = false) {
-        let savedMonth = selectedMonth
-        let savedYear = selectedYear
-        let savedWeekStart = selectedWeekStart
-        if useCurrentRange {
-            let now = Date()
-            selectedMonth = now
-            selectedYear = calendar.component(.year, from: now)
-            selectedWeekStart = startOfWeek(for: now)
-        }
-        switch lastUsedWalletPeriod {
-        case .week:
-            loadWeekReport()
-        case .month:
-            loadMonthlyReport()
-        case .year:
-            loadYearWrapReport()
-        }
-        if useCurrentRange {
-            selectedMonth = savedMonth
-            selectedYear = savedYear
-            selectedWeekStart = savedWeekStart
-        }
+        balanceCacheKey = nil
     }
 
     func refresh() {
@@ -940,7 +1059,8 @@ final class ReportsViewModel: ObservableObject {
         let rangeEnd = calendar.date(byAdding: .month, value: lookbackMonths, to: startOfStart) ?? now
         let allEntries = fetchEntries(from: startOfStart, to: rangeEnd)
         let candidates: [BillBtcBacktest.LedgerCandidate] = allEntries.compactMap { entry in
-            guard let account = entry.account, !account.isHiddenFlag, !entry.isCredit, let date = entry.date else { return nil }
+            guard let account = entry.account, !account.isHiddenFlag, let date = entry.date else { return nil }
+            guard BillBtcBacktest.isUsdBtcBillPayment(kind: entry.storedKind, isCredit: entry.isCredit) else { return nil }
             let usd = abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService))
             let btcQty = bitcoinSpendAmount(for: entry)
             let btc: Decimal? = btcQty > 0 ? btcQty : nil
@@ -958,7 +1078,9 @@ final class ReportsViewModel: ObservableObject {
                 price: price,
                 billName: entry.bill?.name ?? display,
                 billSeriesId: entry.bill?.seriesId,
-                category: entry.category
+                category: entry.category,
+                source: entry.sourceValue,
+                kind: entry.storedKind
             )
         }
 
@@ -973,6 +1095,7 @@ final class ReportsViewModel: ObservableObject {
             return
         }
 
+        let btcCandidates = candidates.filter { ($0.btc ?? 0) > 0 }
         var billMonthPoints = Array(repeating: [UsdBtcMonthPoint](), count: templates.count)
         var billUsd = Array(repeating: Decimal(0), count: templates.count)
         var billBtcAt = Array(repeating: Decimal(0), count: templates.count)
@@ -990,7 +1113,7 @@ final class ReportsViewModel: ObservableObject {
                 let due = BillBtcBacktest.dueDate(inMonth: mStart, day: template.dueDay, calendar: calendar)
                 let matchIdx = BillBtcBacktest.matchingIndex(
                     template: template,
-                    in: candidates.filter { ($0.btc ?? 0) > 0 },
+                    in: btcCandidates,
                     used: used,
                     monthStart: mStart,
                     monthEnd: mEnd,
@@ -999,17 +1122,23 @@ final class ReportsViewModel: ObservableObject {
                 let actual: BillBtcBacktest.LedgerCandidate?
                 if let matchIdx {
                     used.insert(matchIdx)
-                    actual = candidates[matchIdx]
+                    actual = btcCandidates[matchIdx]
                 } else {
                     actual = nil
                 }
-                let hist = bitcoinPriceService.historicalUSDPrice(on: actual?.date ?? due)
-                    ?? BillBtcBacktest.fallbackBtcUsd(on: actual?.date ?? due, calendar: calendar)
+                let historical = bitcoinPriceService.historicalUSDPrice(on: actual?.date ?? due)
+                guard BillBtcBacktest.shouldIncludeUsdBtcMonth(
+                    monthStart: mStart,
+                    now: now,
+                    hasActualPayment: actual != nil,
+                    historicalPrice: historical,
+                    calendar: calendar
+                ) else { continue }
                 guard let amount = BillBtcBacktest.monthAmount(
                     template: template,
                     dueDate: due,
                     actual: actual,
-                    historicalPrice: hist,
+                    historicalPrice: historical,
                     currentPrice: currentPrice,
                     now: now,
                     calendar: calendar,
@@ -1292,7 +1421,8 @@ final class ReportsViewModel: ObservableObject {
                 amount: bill.amountDecimal,
                 dueDate: bill.dueDate,
                 seriesId: bill.seriesId,
-                category: bill.category
+                category: bill.category,
+                trackInBitcoin: bill.trackInBitcoinFlag
             )
         }
         return BillBtcBacktest.templates(from: sources, calendar: calendar)
@@ -1512,10 +1642,18 @@ final class ReportsViewModel: ObservableObject {
     
     /// Gets category breakdown by period for stacked bar chart.
     /// - Parameter date: Anchor date for the week/month/year. Defaults to the currently selected period.
-    func categoryBreakdownByPeriod(period: WalletPeriod, date: Date? = nil) -> [(period: String, categories: [(name: String, amount: Decimal)])] {
-        let calendar = Calendar.current
-        var result: [(period: String, categories: [(name: String, amount: Decimal)])] = []
+    func categoryBreakdownByPeriod(period: WalletPeriod, date: Date? = nil) -> ActivityCategoryBreakdown {
         let anchor = date ?? currentAnchorDate()
+        let cacheKey = activityDisplayKey(period: period, date: anchor)
+        if let cached = breakdownByKey[cacheKey] { return cached }
+        let breakdown = makeCategoryBreakdown(period: period, anchor: anchor)
+        breakdownByKey[cacheKey] = breakdown
+        return breakdown
+    }
+
+    private func makeCategoryBreakdown(period: WalletPeriod, anchor: Date) -> ActivityCategoryBreakdown {
+        let calendar = Calendar.current
+        var result: ActivityCategoryBreakdown = []
         
         let (start, end, periodCount, periodFormatter): (Date, Date, Int, (Date) -> String) = {
             switch period {
@@ -1524,10 +1662,10 @@ final class ReportsViewModel: ObservableObject {
                 guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else {
                     return (weekStart, weekStart, 0, { _ in "" })
                 }
+                let dayFormatter = DateFormatter()
+                dayFormatter.dateFormat = "EEE"
                 let formatter: (Date) -> String = { date in
-                    let f = DateFormatter()
-                    f.dateFormat = "EEE"
-                    return f.string(from: date).prefix(3).uppercased()
+                    dayFormatter.string(from: date).prefix(3).uppercased()
                 }
                 return (weekStart, weekEnd, 7, formatter)
             case .month:
@@ -1543,10 +1681,10 @@ final class ReportsViewModel: ObservableObject {
                 guard let yearEnd = calendar.date(byAdding: .year, value: 1, to: yearStart) else {
                     return (yearStart, yearStart, 0, { _ in "" })
                 }
+                let monthFormatter = DateFormatter()
+                monthFormatter.dateFormat = "MMM"
                 let formatter: (Date) -> String = { date in
-                    let f = DateFormatter()
-                    f.dateFormat = "MMM"
-                    return f.string(from: date).prefix(3).uppercased()
+                    monthFormatter.string(from: date).prefix(3).uppercased()
                 }
                 return (yearStart, yearEnd, 12, formatter)
             }
@@ -1801,8 +1939,12 @@ final class ReportsViewModel: ObservableObject {
     }
 
     func setLedgerScope(_ scope: LedgerScope) {
+        guard ledgerScope != scope else { return }
+        let shouldReloadVisiblePeriod = activityIsVisible && hasLoadedActivityReport
         ledgerScope = scope
-        refresh()
+        invalidateDisplayedActivityCache()
+        guard shouldReloadVisiblePeriod else { return }
+        loadVisibleActivityPeriod()
     }
 
     func setTaxYear(_ year: Int) {

@@ -412,7 +412,11 @@ struct AddEditBillView: View {
 
         switch scope {
         case .thisBillOnly:
-            billViewModel.deleteBill(bill)
+            if (bill.recurrenceType ?? "none") != "none" {
+                billViewModel.deleteBillOccurrenceOnly(bill)
+            } else {
+                billViewModel.deleteBill(bill)
+            }
         case .allFutureBills:
             billViewModel.deleteRecurringBillAndFuture(bill)
         }

@@ -15,7 +15,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 ## Balance summary
 
-- Two snapshot chip cards (22pt corners) in a 2-column row: **Total Balance** (left) and **Period Activity** (right, compact gradient bars). **Accounts** title sits under the Total Balance chip. Activity chip opens Reports.
+- Two snapshot chip cards (22pt corners) in a 2-column row: **Total Balance** (left) and **Period Activity** (right, compact gradient bars). **Accounts** title sits under the Total Balance chip, then the account cards. The All / Personal / Business control is a native segmented picker under the account cards (still shown when that scope has no cards), then Recent. Activity chip opens Reports.
 
 ## Activity Reports (pushed from Balance)
 

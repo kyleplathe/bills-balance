@@ -170,3 +170,41 @@ enum CategoryPayeeGrouping {
         return current
     }
 }
+
+/// Credit-card chip math: owed is shown as a positive amount, utilization is one decimal.
+enum CreditCardTotals {
+    static func owed(balance: Decimal) -> Decimal {
+        max(.zero, -balance)
+    }
+
+    static func utilizationPercent(owed: Decimal, combinedLimit: Decimal) -> Decimal? {
+        guard combinedLimit > 0 else { return nil }
+        var percent = (owed / combinedLimit) * 100
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &percent, 1, .plain)
+        return rounded
+    }
+
+    static func percentText(_ percent: Decimal) -> String {
+        percent.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// Whole-dollar limits drop the trailing cents so a $3,600 limit reads as $3,600.
+    static func limitText(_ limit: Decimal) -> String {
+        var source = limit
+        var whole = Decimal()
+        NSDecimalRound(&whole, &source, 0, .plain)
+        if whole == limit {
+            return limit.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        }
+        return limit.formatted(.currency(code: "USD"))
+    }
+
+    static func subtitle(owed: Decimal, combinedLimit: Decimal, cardCount: Int) -> String {
+        guard combinedLimit > 0, let percent = utilizationPercent(owed: owed, combinedLimit: combinedLimit) else {
+            let noun = cardCount == 1 ? "Card" : "Cards"
+            return "\(cardCount) \(noun)"
+        }
+        return "\(percentText(percent))% of \(limitText(combinedLimit))"
+    }
+}
