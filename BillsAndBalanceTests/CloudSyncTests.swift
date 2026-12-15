@@ -130,6 +130,66 @@ final class CloudSyncDeltaTests: XCTestCase {
         XCTAssertTrue(CloudSyncWatermark.needsPush(updatedAt: recent, createdAt: old, since: watermark))
         XCTAssertTrue(CloudSyncWatermark.needsPush(updatedAt: nil, createdAt: nil, since: watermark))
         XCTAssertTrue(CloudSyncWatermark.needsPush(updatedAt: old, createdAt: old, since: nil))
+        XCTAssertTrue(CloudSyncWatermark.needsPush(updatedAt: old, createdAt: old, since: watermark, isDirty: true))
+    }
+
+    func testUnpushedLocalEditIsKeptUntilTheServerIsNewer() {
+        let local = Date()
+        let older = local.addingTimeInterval(-60)
+        let newer = local.addingTimeInterval(60)
+        XCTAssertFalse(CloudSyncMerge.shouldApplyRemote(
+            isNew: false, isUnappliedShell: false, localUpdated: local, remoteUpdated: older, hasUnpushedChanges: true
+        ))
+        XCTAssertFalse(CloudSyncMerge.shouldApplyRemote(
+            isNew: false, isUnappliedShell: false, localUpdated: local, remoteUpdated: local, hasUnpushedChanges: true
+        ))
+        XCTAssertTrue(CloudSyncMerge.shouldApplyRemote(
+            isNew: false, isUnappliedShell: false, localUpdated: local, remoteUpdated: newer, hasUnpushedChanges: true
+        ))
+        XCTAssertTrue(CloudSyncMerge.shouldApplyRemoteTombstone(
+            localUpdated: older, tombstoneDeletedAt: local, hasUnpushedChanges: true
+        ))
+        XCTAssertFalse(CloudSyncMerge.shouldApplyRemoteTombstone(
+            localUpdated: newer, tombstoneDeletedAt: local, hasUnpushedChanges: true
+        ))
+        XCTAssertTrue(CloudSyncMerge.shouldApplyRemoteTombstone(
+            localUpdated: older, tombstoneDeletedAt: local, hasUnpushedChanges: false
+        ))
+    }
+
+    func testTombstonedRowIsNotUploaded() {
+        let id = UUID()
+        defer { CloudDeletionQueue.clear(id.uuidString) }
+        CloudDeletionQueue.record(entity: "ledger_entry", id: id)
+        let queued = CloudDeletionQueue.pending.first { $0["id"]?.lowercased() == id.uuidString.lowercased() }
+        XCTAssertEqual(queued?["entity"], "ledger_entry")
+        XCTAssertNotNil(queued?["deleted_at"])
+        let body = CloudDeletionQueue.tombstoneBody(
+            entity: "ledger_entry",
+            id: id.uuidString,
+            userId: UUID().uuidString,
+            deletedAt: queued?["deleted_at"] ?? ""
+        )
+        XCTAssertEqual(Set(body.keys), Set(["id", "user_id", "entity", "deleted_at"]))
+        XCTAssertFalse(CloudSyncPush.shouldUpload(id: id, isDirty: true, updatedAt: Date(), createdAt: Date(), since: nil))
+        XCTAssertTrue(CloudSyncPush.shouldUpload(id: UUID(), isDirty: true, updatedAt: Date().addingTimeInterval(-10_000), createdAt: nil, since: Date()))
+    }
+
+    func testPaymentAndReconcileCodingKeysAreOnTheWire() throws {
+        let ledger = try JSONEncoder().encode(LedgerStatusUpdate(pending: false, isReconciled: true))
+        let ledgerJSON = try XCTUnwrap(String(data: ledger, encoding: .utf8))
+        XCTAssertTrue(ledgerJSON.contains("\"pending\":false"))
+        XCTAssertTrue(ledgerJSON.contains("\"is_reconciled\":true"))
+
+        let paid = try JSONEncoder().encode(BillPaymentUpdate(isPaid: true, paidDate: "2026-12-15T00:00:00.000Z"))
+        let paidJSON = try XCTUnwrap(String(data: paid, encoding: .utf8))
+        XCTAssertTrue(paidJSON.contains("\"is_paid\":true"))
+        XCTAssertTrue(paidJSON.contains("\"paid_date\":\"2026-12-15T00:00:00.000Z\""))
+
+        let unpaid = try JSONEncoder().encode(BillPaymentUpdate(isPaid: false, paidDate: nil))
+        let unpaidJSON = try XCTUnwrap(String(data: unpaid, encoding: .utf8))
+        XCTAssertTrue(unpaidJSON.contains("\"is_paid\":false"))
+        XCTAssertTrue(unpaidJSON.contains("\"paid_date\":null"))
     }
 
     func testNewAndShellRowsAlwaysTakeTheServerCopy() {
@@ -542,5 +602,138 @@ final class CloudSyncApplyTests: XCTestCase {
         entry.taxCategoryValue = taxCategory ?? ""
         entry.salesTaxAmountDecimal = tax
         entry.isBusinessExpenseFlag = account.accountScope == "business"
+    }
+
+    func testReconcileStaysClearedAcrossAnOlderPullAndYieldsToANewerServerEdit() throws {
+        let viewModel = AccountViewModel(context: context)
+        let account = viewModel.addAccount(name: "Checking", type: "checking", startingBalance: 100)
+        let entry = viewModel.addManualEntry(
+            to: account,
+            title: "Grocery",
+            btcAmount: nil,
+            usdAmount: 12,
+            btcPriceAtTransaction: nil,
+            date: Date(),
+            notes: nil,
+            isReconciled: false
+        )
+        let entryID = try XCTUnwrap(entry.id)
+        defer {
+            CloudDirtySet.clear(entryID)
+            CloudDeletionQueue.clear(entryID.uuidString)
+        }
+
+        viewModel.toggleReconciled(for: entry)
+        XCTAssertTrue(entry.isReconciledFlag)
+        XCTAssertFalse(entry.pendingFlag)
+        XCTAssertNotNil(entry.updatedAt)
+        XCTAssertTrue(CloudDirtySet.contains(entryID))
+
+        let payload = CloudSyncService.shared.ledgerUpsertPayload(for: entry, userId: UUID().uuidString)
+        XCTAssertEqual(payload["is_reconciled"] as? Bool, true)
+        XCTAssertEqual(payload["pending"] as? Bool, false)
+        let json = try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: payload), encoding: .utf8))
+        XCTAssertTrue(json.contains("\"is_reconciled\":true"))
+        XCTAssertTrue(json.contains("\"pending\":false"))
+
+        var remote = remoteLedgerRow(id: entryID, accountID: try XCTUnwrap(account.id), title: "Grocery", updatedAt: "2020-01-01T00:00:00Z")
+        remote["is_reconciled"] = false
+        remote["pending"] = true
+        try CloudSyncService.shared.applyRemoteRow(remote, entityName: "LedgerEntry", context: context)
+        XCTAssertTrue(entry.isReconciledFlag)
+        XCTAssertFalse(entry.pendingFlag)
+        XCTAssertTrue(CloudDirtySet.contains(entryID))
+
+        remote["title"] = "Cleared on the server"
+        remote["is_reconciled"] = false
+        remote["pending"] = true
+        remote["updated_at"] = "2099-01-01T00:00:00Z"
+        try CloudSyncService.shared.applyRemoteRow(remote, entityName: "LedgerEntry", context: context)
+        XCTAssertEqual(entry.title, "Cleared on the server")
+        XCTAssertFalse(entry.isReconciledFlag)
+        XCTAssertTrue(entry.pendingFlag)
+        XCTAssertFalse(CloudDirtySet.contains(entryID))
+    }
+
+    func testPaidToggleSticksUntilANewerServerEdit() throws {
+        let bills = BillViewModel(context: context)
+        let bill = try XCTUnwrap(bills.addBill(name: "Phone", amount: 40, dueDate: Date(), recurrenceType: "none"))
+        let billID = try XCTUnwrap(bill.id)
+        defer { CloudDirtySet.clear(billID) }
+
+        bills.togglePaidStatus(for: bill)
+        XCTAssertTrue(bill.isPaid)
+        XCTAssertNotNil(bill.paidDate)
+        XCTAssertTrue(CloudDirtySet.contains(billID))
+
+        let payload = CloudSyncService.shared.billUpsertPayload(for: bill, userId: UUID().uuidString)
+        XCTAssertEqual(payload["is_paid"] as? Bool, true)
+        XCTAssertNotNil(payload["paid_date"] as? String)
+        let json = try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: payload), encoding: .utf8))
+        XCTAssertTrue(json.contains("\"is_paid\":true"))
+        XCTAssertTrue(json.contains("\"paid_date\":"))
+
+        var remote: [String: Any] = [
+            "id": billID.uuidString,
+            "name": "Phone",
+            "amount": "40",
+            "is_paid": false,
+            "paid_date": NSNull(),
+            "updated_at": "2020-01-01T00:00:00Z"
+        ]
+        try CloudSyncService.shared.applyRemoteRow(remote, entityName: "Bill", context: context)
+        XCTAssertTrue(bill.isPaid)
+        XCTAssertTrue(CloudDirtySet.contains(billID))
+
+        remote["updated_at"] = "2099-01-01T00:00:00Z"
+        try CloudSyncService.shared.applyRemoteRow(remote, entityName: "Bill", context: context)
+        XCTAssertFalse(bill.isPaid)
+        XCTAssertFalse(CloudDirtySet.contains(billID))
+    }
+
+    func testDeletedBillAndLedgerEntryAreNotRestoredByPull() throws {
+        let bills = BillViewModel(context: context)
+        let bill = try XCTUnwrap(bills.addBill(name: "Affirm.com", amount: 27, dueDate: Date(), recurrenceType: "none"))
+        let billID = try XCTUnwrap(bill.id)
+        let viewModel = AccountViewModel(context: context)
+        bills.attachAccountViewModel(viewModel)
+        let account = viewModel.addAccount(name: "Checking", type: "checking", startingBalance: 80)
+        let entry = try XCTUnwrap(viewModel.recordLedgerEntry(for: bill, amount: 27, date: Date(), isCredit: false, title: "Affirm.com"))
+        let entryID = try XCTUnwrap(entry.id)
+        defer {
+            CloudDeletionQueue.clear(billID.uuidString)
+            CloudDeletionQueue.clear(entryID.uuidString)
+        }
+
+        bills.deleteBill(bill)
+
+        let billTombstone = CloudDeletionQueue.pending.first { $0["entity"] == "bill" && $0["id"]?.lowercased() == billID.uuidString.lowercased() }
+        let entryTombstone = CloudDeletionQueue.pending.first { $0["entity"] == "ledger_entry" && $0["id"]?.lowercased() == entryID.uuidString.lowercased() }
+        XCTAssertNotNil(billTombstone?["deleted_at"])
+        XCTAssertNotNil(entryTombstone?["deleted_at"])
+        XCTAssertFalse(CloudSyncPush.shouldUpload(id: billID, isDirty: false, updatedAt: Date(), createdAt: Date(), since: nil))
+        XCTAssertFalse(CloudSyncPush.shouldUpload(id: entryID, isDirty: false, updatedAt: Date(), createdAt: Date(), since: nil))
+
+        try CloudSyncService.shared.applyRemoteRow(
+            [
+                "id": billID.uuidString,
+                "name": "Affirm.com",
+                "amount": "27",
+                "is_paid": false,
+                "updated_at": "2020-01-01T00:00:00Z"
+            ],
+            entityName: "Bill",
+            context: context
+        )
+        try CloudSyncService.shared.applyRemoteRow(
+            remoteLedgerRow(id: entryID, accountID: try XCTUnwrap(account.id), title: "Affirm.com", updatedAt: "2020-01-01T00:00:00Z"),
+            entityName: "LedgerEntry",
+            context: context
+        )
+
+        let restoredBills = try context.fetch(NSFetchRequest<Bill>(entityName: "Bill")).filter { $0.id == billID }
+        let restoredEntries = try context.fetch(NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")).filter { $0.id == entryID }
+        XCTAssertTrue(restoredBills.isEmpty)
+        XCTAssertTrue(restoredEntries.isEmpty)
     }
 }

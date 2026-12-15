@@ -623,6 +623,7 @@ final class RecurrenceCoreDataTests: XCTestCase {
             CloudDeletionQueue.clear(currentID.uuidString)
             CloudDeletionQueue.clear(laterID.uuidString)
             CloudDeletionQueue.clear(entryID.uuidString)
+            RecurringSeriesStop.clear(series)
         }
 
         billViewModel.deleteRecurringBillAndFuture(current)
@@ -638,10 +639,56 @@ final class RecurrenceCoreDataTests: XCTestCase {
         XCTAssertEqual(remaining.first?.recurrenceInterval, Int16(0))
 
         let queued = CloudDeletionQueue.pending
-        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == currentID.uuidString })
-        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == laterID.uuidString })
-        XCTAssertTrue(queued.contains { $0["entity"] == "ledger_entry" && $0["id"] == entryID.uuidString })
+        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == currentID.uuidString && $0["deleted_at"] != nil })
+        XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == laterID.uuidString && $0["deleted_at"] != nil })
+        XCTAssertTrue(queued.contains { $0["entity"] == "ledger_entry" && $0["id"] == entryID.uuidString && $0["deleted_at"] != nil })
         XCTAssertFalse(queued.contains { $0["id"] == earlier.id?.uuidString })
+
+        remaining.first?.recurrenceType = "monthly"
+        remaining.first?.recurrenceInterval = 1
+        XCTAssertEqual(billViewModel.ensureUpcomingOccurrences(), 0, "An ended series must not mint another occurrence")
+        let relaunch = BillViewModel(context: context)
+        XCTAssertEqual(try context.fetch(request).count, 1)
+        XCTAssertFalse(relaunch.bills.contains { $0.name == "Gym" && !$0.isPaid })
+    }
+
+    func testDeletedAffirmSeriesDoesNotRegenerateFromAnOrphan() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let earlierDate = calendar.date(byAdding: .month, value: -1, to: today)!
+        let series = UUID()
+        defer { RecurringSeriesStop.clear(series) }
+        let context = persistence.container.viewContext
+
+        guard let current = billViewModel.addBill(name: "Affirm.com", amount: 27, dueDate: today, recurrenceType: "monthly", recurrenceInterval: 1) else {
+            return XCTFail("Expected bill")
+        }
+        current.seriesId = series
+        let orphan = Bill(context: context)
+        orphan.id = UUID()
+        orphan.name = "Affirm.com"
+        orphan.amount = NSDecimalNumber(decimal: 27)
+        orphan.dueDate = earlierDate
+        orphan.isPaid = true
+        orphan.paidDate = earlierDate
+        orphan.recurrenceType = "monthly"
+        orphan.recurrenceInterval = 1
+        orphan.seriesId = nil
+        orphan.createdAt = earlierDate
+        orphan.updatedAt = earlierDate
+        try context.save()
+
+        billViewModel.deleteRecurringBillAndFuture(current)
+        let relaunch = BillViewModel(context: context)
+        XCTAssertEqual(relaunch.ensureUpcomingOccurrences(), 0)
+
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@", "Affirm.com")
+        let all = try context.fetch(request)
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all.first?.objectID, orphan.objectID)
+        XCTAssertEqual(all.first?.recurrenceType, "none")
+        XCTAssertFalse(all.contains { !$0.isPaid })
     }
 
     func testDeleteFutureOnOrphanEndsRecurrence() throws {

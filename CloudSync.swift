@@ -23,9 +23,17 @@ enum SupabaseConfig {
 enum CloudDeletionQueue {
     private static let key = "cloud.pendingDeletions"
 
-    static func record(entity: String, id: UUID) {
-        var rows = pending
-        rows.append(["entity": entity, "id": id.uuidString])
+    /// Keeps a local tombstone until Supabase has the `public.deletions` row and the live row is gone.
+    static func record(entity: String, id: UUID, deletedAt: Date = Date()) {
+        CloudDirtySet.clear(id)
+        var rows = pending.filter { row in
+            row["entity"] != entity || row["id"]?.caseInsensitiveCompare(id.uuidString) != .orderedSame
+        }
+        rows.append([
+            "entity": entity,
+            "id": id.uuidString,
+            "deleted_at": CloudSyncDates.format(deletedAt)
+        ])
         UserDefaults.standard.set(rows, forKey: key)
     }
 
@@ -33,9 +41,87 @@ enum CloudDeletionQueue {
         UserDefaults.standard.array(forKey: key) as? [[String: String]] ?? []
     }
 
+    static func contains(_ id: UUID) -> Bool {
+        let needle = id.uuidString.lowercased()
+        return pending.contains { $0["id"]?.lowercased() == needle }
+    }
+
+    static func deletedAt(for id: UUID) -> Date? {
+        let needle = id.uuidString.lowercased()
+        guard let raw = pending.first(where: { $0["id"]?.lowercased() == needle })?["deleted_at"] else { return nil }
+        return CloudSyncDates.parse(raw)
+    }
+
     static func clear(_ id: String) {
-        let rows = pending.filter { $0["id"] != id }
+        let needle = id.lowercased()
+        let rows = pending.filter { $0["id"]?.lowercased() != needle }
         UserDefaults.standard.set(rows, forKey: key)
+    }
+
+    static func tombstoneBody(entity: String, id: String, userId: String, deletedAt: String) -> [String: String] {
+        [
+            "id": id,
+            "user_id": userId,
+            "entity": entity,
+            "deleted_at": deletedAt
+        ]
+    }
+}
+
+/// Row ids with local edits that have not been acknowledged by a successful push.
+enum CloudDirtySet {
+    private static let key = "cloud.dirtyRowIDs"
+
+    static func mark(_ id: UUID) {
+        var ids = Set(stored)
+        ids.insert(id.uuidString.lowercased())
+        UserDefaults.standard.set(Array(ids), forKey: key)
+    }
+
+    static func contains(_ id: UUID) -> Bool {
+        stored.contains(id.uuidString.lowercased())
+    }
+
+    static func clear(_ id: UUID) {
+        clear(id.uuidString)
+    }
+
+    static func clear(_ id: String) {
+        guard let uuid = UUID(uuidString: id) else { return }
+        var ids = Set(stored)
+        ids.remove(uuid.uuidString.lowercased())
+        UserDefaults.standard.set(Array(ids), forKey: key)
+    }
+
+    static func clear(payloads: [[String: Any]]) {
+        for payload in payloads {
+            if let id = payload["id"] as? String {
+                clear(id)
+            }
+        }
+    }
+
+    static var isEmpty: Bool { stored.isEmpty }
+
+    private static var stored: [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+}
+
+enum CloudLocalChange {
+    static func markUnsynced(_ object: NSManagedObject) {
+        if object.entity.attributesByName["updatedAt"] != nil {
+            object.setValue(Date(), forKey: "updatedAt")
+        }
+        if let id = object.value(forKey: "id") as? UUID {
+            CloudDirtySet.mark(id)
+        }
+    }
+
+    static func enqueuePush() {
+        Task { @MainActor in
+            CloudSyncService.shared.enqueuePushAfterLocalChange()
+        }
     }
 }
 
@@ -88,7 +174,8 @@ enum CloudSyncWatermark {
     }
 
     /// `nil` watermark means a full push (first sync, or after sign-out cleared the cursor).
-    static func needsPush(updatedAt: Date?, createdAt: Date?, since watermark: Date?) -> Bool {
+    static func needsPush(updatedAt: Date?, createdAt: Date?, since watermark: Date?, isDirty: Bool = false) -> Bool {
+        if isDirty { return true }
         guard let watermark else { return true }
         let cutoff = watermark.addingTimeInterval(-overlap)
         guard let stamp = updatedAt ?? createdAt else { return true }
@@ -96,19 +183,92 @@ enum CloudSyncWatermark {
     }
 }
 
+enum CloudSyncPush {
+    /// Tombstoned ids stay local-only until the server confirms the delete. Dirty rows always go up.
+    static func shouldUpload(id: UUID?, isDirty: Bool, updatedAt: Date?, createdAt: Date?, since watermark: Date?) -> Bool {
+        if let id, CloudDeletionQueue.contains(id) { return false }
+        return CloudSyncWatermark.needsPush(updatedAt: updatedAt, createdAt: createdAt, since: watermark, isDirty: isDirty)
+    }
+}
+
 /// Conflict rule for one remote row. New inserts always accept the server payload,
 /// even when Core Data has already stamped `updatedAt` to "now".
+/// An unpushed local edit is kept when it is at least as new as the server.
+/// A newer server `updated_at` wins, matching `private.guard_row()` last-write-wins.
 enum CloudSyncMerge {
     static func shouldApplyRemote(
         isNew: Bool,
         isUnappliedShell: Bool,
         localUpdated: Date?,
-        remoteUpdated: Date?
+        remoteUpdated: Date?,
+        hasUnpushedChanges: Bool = false
     ) -> Bool {
         if isNew || isUnappliedShell { return true }
         let local = localUpdated ?? .distantPast
         let remote = remoteUpdated ?? .distantPast
-        return local <= remote
+        if remote > local { return true }
+        if remote < local { return false }
+        return !hasUnpushedChanges
+    }
+
+    /// A server tombstone deletes the local row unless this device has a newer unpushed edit.
+    static func shouldApplyRemoteTombstone(
+        localUpdated: Date?,
+        tombstoneDeletedAt: Date?,
+        hasUnpushedChanges: Bool
+    ) -> Bool {
+        guard let deleted = tombstoneDeletedAt else { return true }
+        let local = localUpdated ?? .distantPast
+        if hasUnpushedChanges && local > deleted { return false }
+        return deleted >= local
+    }
+}
+
+/// Columns that were dropped from partial updates, so the server row never changed.
+struct LedgerStatusUpdate: Encodable, Equatable {
+    var pending: Bool
+    var isReconciled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case pending
+        case isReconciled = "is_reconciled"
+    }
+
+    var row: [String: Any] {
+        [
+            CodingKeys.pending.rawValue: pending,
+            CodingKeys.isReconciled.rawValue: isReconciled
+        ]
+    }
+}
+
+struct BillPaymentUpdate: Encodable, Equatable {
+    var isPaid: Bool
+    var paidDate: String?
+
+    enum CodingKeys: String, CodingKey {
+        case isPaid = "is_paid"
+        case paidDate = "paid_date"
+    }
+
+    var row: [String: Any] {
+        var payload: [String: Any] = [CodingKeys.isPaid.rawValue: isPaid]
+        if let paidDate {
+            payload[CodingKeys.paidDate.rawValue] = paidDate
+        } else {
+            payload[CodingKeys.paidDate.rawValue] = NSNull()
+        }
+        return payload
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(isPaid, forKey: .isPaid)
+        if let paidDate {
+            try container.encode(paidDate, forKey: .paidDate)
+        } else {
+            try container.encodeNil(forKey: .paidDate)
+        }
     }
 }
 
@@ -280,6 +440,7 @@ final class CloudSyncService: ObservableObject {
     private var needsFollowUp = false
     private var lastSyncStarted: Date?
     private var debouncedSaveTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
     private var saveObserver: NSObjectProtocol?
     private let remoteSaveGate = RemoteSaveGate()
     private var didApplyRemote = false
@@ -404,6 +565,10 @@ final class CloudSyncService: ObservableObject {
     /// Upsert body for one ledger row. Includes `sales_tax_amount` so a later edit sends the value pulled from the server.
     func ledgerUpsertPayload(for entry: LedgerEntry, userId: String) -> [String: Any] {
         CloudTable.ledger.payload(entry, userId)
+    }
+
+    func billUpsertPayload(for bill: Bill, userId: String) -> [String: Any] {
+        CloudTable.bills.payload(bill, userId)
     }
 
     /// Applies one remote row. Used by sync and by tests.
@@ -533,7 +698,7 @@ final class CloudSyncService: ObservableObject {
         let token = try await accessToken()
         let userId = try await userId()
         let pushCursor = pushWatermark
-        try await pushDeletions(token: token)
+        try await pushDeletions(token: token, userId: userId)
         try await pullDeletions(context: context, token: token)
         var newestPush: Date?
         for table in CloudTable.all {
@@ -544,6 +709,7 @@ final class CloudSyncService: ObservableObject {
         }
         notePushSuccess(newest: newestPush, fullSync: pushCursor == nil)
         markSynced()
+        retryTask = nil
         status = "Synced"
     }
 
@@ -553,6 +719,11 @@ final class CloudSyncService: ObservableObject {
         #else
         false
         #endif
+    }
+
+    /// Local edits call this so a failed push is logged and tried again instead of dropped.
+    func enqueuePushAfterLocalChange() {
+        handleLocalSave()
     }
 
     private func handleLocalSave() {
@@ -576,7 +747,24 @@ final class CloudSyncService: ObservableObject {
             needsFollowUp = true
             return
         }
-        try? await runSync(context: context, trigger: .afterLocalSave)
+        do {
+            try await runSync(context: context, trigger: .afterLocalSave)
+        } catch {
+            let message = "Cloud sync push failed: \(error.localizedDescription)"
+            print(message)
+            lastError = error.localizedDescription
+            schedulePushRetry(context: context)
+        }
+    }
+
+    private func schedulePushRetry(context: NSManagedObjectContext) {
+        guard !CloudDirtySet.isEmpty || !CloudDeletionQueue.pending.isEmpty else { return }
+        retryTask?.cancel()
+        retryTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self.syncAfterLocalSave(context: context)
+        }
     }
 
     private func pullWatermarkKey(_ remote: String) -> String {
@@ -619,7 +807,12 @@ final class CloudSyncService: ObservableObject {
             if rows.isEmpty { break }
             for row in rows {
                 guard let entity = row["entity"] as? String, let id = uuid(row["id"]) else { continue }
-                deleteLocal(entity: entity, id: id, context: context)
+                applyRemoteTombstone(
+                    entity: entity,
+                    id: id,
+                    deletedAt: CloudSyncDates.parse(row["deleted_at"]),
+                    context: context
+                )
             }
             if try saveFromSync(context) { didApplyRemote = true }
             newest = CloudSyncWatermark.advance(stored: newest, rows: rows, key: "deleted_at")
@@ -631,12 +824,30 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
-    private func pushDeletions(token: String) async throws {
+    private func pushDeletions(token: String, userId: String) async throws {
+        var failures: [String] = []
         for row in CloudDeletionQueue.pending {
             guard let entity = row["entity"], let id = row["id"] else { continue }
-            let table = CloudTable.remoteName(forDeletion: entity)
-            try await send(path: "\(table)?id=eq.\(id)", method: "DELETE", body: nil, token: token)
-            CloudDeletionQueue.clear(id)
+            let deletedAt = row["deleted_at"] ?? CloudSyncDates.format(Date())
+            do {
+                try await send(
+                    path: "deletions?on_conflict=user_id,entity,id",
+                    method: "POST",
+                    body: CloudDeletionQueue.tombstoneBody(entity: entity, id: id, userId: userId, deletedAt: deletedAt),
+                    token: token,
+                    prefer: "resolution=merge-duplicates,return=minimal"
+                )
+                let table = CloudTable.remoteName(forDeletion: entity)
+                try await send(path: "\(table)?id=eq.\(id)", method: "DELETE", body: nil, token: token)
+                CloudDeletionQueue.clear(id)
+            } catch {
+                let message = "Cloud sync deletion failed for \(entity) \(id): \(error.localizedDescription)"
+                print(message)
+                failures.append(message)
+            }
+        }
+        if !failures.isEmpty {
+            throw CloudSyncError.server(failures.joined(separator: " "))
         }
     }
 
@@ -740,6 +951,7 @@ final class CloudSyncService: ObservableObject {
         }
         let rows = objects.compactMap { object -> [String: Any]? in
             if isUnappliedShell(object) { return nil }
+            if let id = object.value(forKey: "id") as? UUID, CloudDeletionQueue.contains(id) { return nil }
             return table.payload(object, userId)
         }
         if rows.contains(where: { ($0["id"] as? String)?.isEmpty != false }) {
@@ -758,6 +970,7 @@ final class CloudSyncService: ObservableObject {
                 token: token,
                 prefer: "resolution=merge-duplicates,return=minimal"
             )
+            CloudDirtySet.clear(payloads: chunk)
             sent += chunk.count
             start = end
             status = "Uploading \(table.remote): \(sent) of \(rows.count)"
@@ -786,7 +999,15 @@ final class CloudSyncService: ObservableObject {
             if isUnappliedShell(object) { continue }
             let updatedAt = object.value(forKey: "updatedAt") as? Date
             let createdAt = object.value(forKey: "createdAt") as? Date
-            guard CloudSyncWatermark.needsPush(updatedAt: updatedAt, createdAt: createdAt, since: watermark) else { continue }
+            let id = object.value(forKey: "id") as? UUID
+            let dirty = id.map { CloudDirtySet.contains($0) } ?? false
+            guard CloudSyncPush.shouldUpload(
+                id: id,
+                isDirty: dirty,
+                updatedAt: updatedAt,
+                createdAt: createdAt,
+                since: watermark
+            ) else { continue }
             if (object.value(forKey: "id") as? UUID) == nil {
                 object.setValue(UUID(), forKey: "id")
             }
@@ -805,18 +1026,23 @@ final class CloudSyncService: ObservableObject {
         while start < pending.count {
             let end = min(start + size, pending.count)
             let chunk = Array(pending[start..<end])
+            let payloads = chunk.map(\.payload)
             do {
                 try await send(
                     path: "\(table.remote)?on_conflict=id",
                     method: "POST",
-                    body: chunk.map(\.payload),
+                    body: payloads,
                     token: token,
                     prefer: "resolution=merge-duplicates,return=minimal"
                 )
+                CloudDirtySet.clear(payloads: payloads)
             } catch CloudSyncError.stale {
                 for item in chunk {
                     try await pushOne(item.payload, table: table, context: context, token: token)
                 }
+            } catch {
+                print("Cloud sync push failed for \(table.remote): \(error.localizedDescription)")
+                throw error
             }
             start = end
         }
@@ -838,29 +1064,49 @@ final class CloudSyncService: ObservableObject {
                 token: token,
                 prefer: "resolution=merge-duplicates,return=minimal"
             )
+            if let id = payload["id"] as? String {
+                CloudDirtySet.clear(id)
+            }
         } catch CloudSyncError.stale {
             if let id = payload["id"] as? String {
                 let remote = try await get(path: "\(table.remote)?id=eq.\(id)&select=*", token: token)
                 if let row = remote.first {
                     try apply(row, table: table, context: context)
                 }
+                CloudDirtySet.clear(id)
             }
+        } catch {
+            let rowID = payload["id"] as? String ?? ""
+            print("Cloud sync push failed for \(table.remote) \(rowID): \(error.localizedDescription)")
+            throw error
         }
     }
 
     private func apply(_ row: [String: Any], table: CloudTable, context: NSManagedObjectContext) throws {
         guard let id = uuid(row["id"]) else { return }
-        if tombstoneExists(id, context: context) { return }
+        if let deletedAt = CloudDeletionQueue.deletedAt(for: id) {
+            let remoteUpdated = CloudSyncDates.parse(row["updated_at"]) ?? .distantPast
+            if remoteUpdated > deletedAt {
+                CloudDeletionQueue.clear(id.uuidString)
+            } else {
+                return
+            }
+        }
         let (object, isNew) = try fetchOrInsert(table.local, id: id, context: context)
         let localUpdated = object.value(forKey: "updatedAt") as? Date
         let remoteUpdated = CloudSyncDates.parse(row["updated_at"])
+        let dirty = CloudDirtySet.contains(id)
         guard CloudSyncMerge.shouldApplyRemote(
             isNew: isNew,
             isUnappliedShell: isUnappliedShell(object),
             localUpdated: localUpdated,
-            remoteUpdated: remoteUpdated
+            remoteUpdated: remoteUpdated,
+            hasUnpushedChanges: dirty
         ) else { return }
         table.apply(row, object, context)
+        if dirty {
+            CloudDirtySet.clear(id)
+        }
     }
 
     /// A previous pull inserted an id and then skipped the payload, leaving a blank row.
@@ -879,18 +1125,20 @@ final class CloudSyncService: ObservableObject {
         return true
     }
 
-    private func tombstoneExists(_ id: UUID, context: NSManagedObjectContext) -> Bool {
-        false
-    }
-
-    private func deleteLocal(entity: String, id: UUID, context: NSManagedObjectContext) {
+    private func applyRemoteTombstone(entity: String, id: UUID, deletedAt: Date?, context: NSManagedObjectContext) {
         let name = CloudTable.localName(forDeletion: entity)
         let request = NSFetchRequest<NSManagedObject>(entityName: name)
         request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
         request.fetchLimit = 1
-        if let object = (try? context.fetch(request))?.first {
-            context.delete(object)
-        }
+        guard let object = (try? context.fetch(request))?.first else { return }
+        let localUpdated = object.value(forKey: "updatedAt") as? Date
+        guard CloudSyncMerge.shouldApplyRemoteTombstone(
+            localUpdated: localUpdated,
+            tombstoneDeletedAt: deletedAt,
+            hasUnpushedChanges: CloudDirtySet.contains(id)
+        ) else { return }
+        context.delete(object)
+        CloudDirtySet.clear(id)
     }
 
     private func fetchOrInsert(_ entity: String, id: UUID, context: NSManagedObjectContext) throws -> (NSManagedObject, Bool) {
@@ -1099,7 +1347,12 @@ private struct CloudTable {
     })
 
     static let bills = CloudTable(local: "Bill", remote: "bills", payload: { object, userId in
-        compact([
+        let bill = object as? Bill
+        let payment = BillPaymentUpdate(
+            isPaid: bill?.isPaid ?? false,
+            paidDate: iso(bill?.paidDate)
+        )
+        return merging(compact([
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
             "account_id": ((object.value(forKey: "account") as? Account)?.id)?.uuidString,
@@ -1107,8 +1360,6 @@ private struct CloudTable {
             "amount": requiredMoney(object.value(forKey: "amount")),
             "due_date": iso(object.value(forKey: "dueDate") as? Date),
             "due_day": day(object.value(forKey: "dueDate") as? Date),
-            "is_paid": object.value(forKey: "isPaid") ?? false,
-            "paid_date": iso(object.value(forKey: "paidDate") as? Date),
             "notes": object.value(forKey: "notes"),
             "category": object.value(forKey: "category"),
             "auto_pay": object.value(forKey: "autoPay") ?? false,
@@ -1119,7 +1370,7 @@ private struct CloudTable {
             "track_in_bitcoin": object.value(forKey: "trackInBitcoin") ?? false,
             "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
             "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
-        ])
+        ]), payment.row)
     }, apply: { row, object, context in
         object.setValue(uuid(row["id"]), forKey: "id")
         object.setValue(row["name"], forKey: "name")
@@ -1172,7 +1423,11 @@ private struct CloudTable {
 
     static let ledger = CloudTable(local: "LedgerEntry", remote: "ledger_entries", payload: { object, userId in
         let entry = object as? LedgerEntry
-        return compact([
+        let status = LedgerStatusUpdate(
+            pending: entry?.pendingFlag ?? false,
+            isReconciled: entry?.isReconciledFlag ?? false
+        )
+        return merging(compact([
             "id": (object.value(forKey: "id") as? UUID)?.uuidString,
             "user_id": userId,
             "account_id": entry?.account?.id?.uuidString,
@@ -1183,7 +1438,6 @@ private struct CloudTable {
             "entry_day": day(object.value(forKey: "date") as? Date),
             "notes": object.value(forKey: "notes"),
             "is_credit": object.value(forKey: "isCredit") ?? false,
-            "is_reconciled": object.value(forKey: "isReconciled") ?? false,
             "category": object.value(forKey: "category"),
             "entry_type": object.value(forKey: "entryType") ?? "debit",
             "btc_amount": decimalString(object.value(forKey: "btcAmount")),
@@ -1194,7 +1448,6 @@ private struct CloudTable {
             "merchant_name": entry?.merchantNameValue,
             "external_id": entry?.externalIdValue,
             "source": allowedToken(entry?.sourceValue, allowed: ["manual", "plaid", "csv", "strike", "mcp"], fallback: "manual"),
-            "pending": entry?.pendingFlag ?? false,
             "transfer_group_id": entry?.transferGroupIdValue?.uuidString,
             "kind": allowedToken(entry?.storedKind, allowed: ["spend", "income", "transfer", "card_payment", "fee", "refund", "adjustment"], fallback: "spend"),
             "is_business_expense": entry?.isBusinessExpenseFlag ?? false,
@@ -1203,7 +1456,7 @@ private struct CloudTable {
             "receipt_note": entry?.receiptNoteValue,
             "created_at": requiredISO(object.value(forKey: "createdAt") as? Date),
             "updated_at": requiredISO(object.value(forKey: "updatedAt") as? Date)
-        ])
+        ]), status.row)
     }, apply: { row, object, context in
         let entry = object as? LedgerEntry
         object.setValue(uuid(row["id"]), forKey: "id")
@@ -1319,6 +1572,14 @@ private func relationID(_ value: Any?) -> String? {
     let object = value as? NSManagedObject
     let id = (value as? UUID) ?? (object?.value(forKey: "id") as? UUID)
     return id?.uuidString.lowercased()
+}
+
+private func merging(_ row: [String: Any], _ extra: [String: Any]) -> [String: Any] {
+    var copy = row
+    for (key, value) in extra {
+        copy[key] = value
+    }
+    return copy
 }
 
 private func compact(_ row: [String: Any?]) -> [String: Any] {

@@ -694,13 +694,12 @@ class AccountViewModel: ObservableObject {
     func deleteLedgerEntries(_ entries: [LedgerEntry]) -> Int {
         guard !entries.isEmpty else { return 0 }
         for entry in entries {
-            if let id = entry.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
             if let bill = entry.bill {
                 // Leave bill paid state alone; only remove the imported ledger row.
                 entry.bill = nil
                 _ = bill
             }
-            context.delete(entry)
+            discardLedgerEntry(entry)
         }
         saveContext()
         refreshLedgerEntries()
@@ -788,6 +787,8 @@ class AccountViewModel: ObservableObject {
         entry.createdAt = Date()
         entry.account = account
         entry.bill = bill
+        entry.isReconciledFlag = false
+        entry.pendingFlag = true
         if let fee = feeAmount, fee > 0 {
             entry.feeAmount = NSDecimalNumber(decimal: fee.magnitude)
         }
@@ -811,9 +812,11 @@ class AccountViewModel: ObservableObject {
         } else {
             entry.usdAmount = NSDecimalNumber(decimal: amount)
         }
+        CloudLocalChange.markUnsynced(entry)
         
         saveContext()
         refreshLedgerEntries()
+        CloudLocalChange.enqueuePush()
         return entry
     }
     
@@ -843,7 +846,7 @@ class AccountViewModel: ObservableObject {
                 entry.title == paycheck.name || entry.title == title
             }
             for entry in matchingEntries {
-                context.delete(entry)
+                discardLedgerEntry(entry)
             }
         } catch {
             print("Error removing existing paycheck entries: \(error)")
@@ -1035,7 +1038,8 @@ class AccountViewModel: ObservableObject {
         }
         entry.taxCategoryValue = taxCategory ?? ""
         entry.receiptNoteValue = receiptNote ?? ""
-        entry.updatedAt = Date()
+        entry.pendingFlag = !isReconciled
+        CloudLocalChange.markUnsynced(entry)
 
         if save {
             saveContext()
@@ -1120,6 +1124,8 @@ class AccountViewModel: ObservableObject {
     
     func toggleReconciled(for entry: LedgerEntry) {
         entry.isReconciledFlag.toggle()
+        entry.pendingFlag = !entry.isReconciledFlag
+        CloudLocalChange.markUnsynced(entry)
         saveContext()
         refreshLedgerEntries()
         
@@ -1127,6 +1133,7 @@ class AccountViewModel: ObservableObject {
         if let account = entry.account {
             context.refresh(account, mergeChanges: true)
         }
+        CloudLocalChange.enqueuePush()
     }
     
     func updateLedgerEntry(_ entry: LedgerEntry,
@@ -1148,10 +1155,13 @@ class AccountViewModel: ObservableObject {
         entry.notes = notes
         entry.category = category
         entry.isReconciledFlag = isReconciled
+        entry.pendingFlag = !isReconciled
         
         guard let account = entry.account else {
+            CloudLocalChange.markUnsynced(entry)
             saveContext()
             refreshLedgerEntries()
+            CloudLocalChange.enqueuePush()
             return
         }
         
@@ -1191,10 +1201,11 @@ class AccountViewModel: ObservableObject {
         if !preserved.contains(entry.storedKind) {
             entry.assignKind(explicit: nil, cardNames: [])
         }
-        entry.updatedAt = Date()
+        CloudLocalChange.markUnsynced(entry)
 
         saveContext()
         refreshLedgerEntries()
+        CloudLocalChange.enqueuePush()
     }
 
     func ledgerEntry(on account: Account, externalId: String) -> LedgerEntry? {
@@ -1303,20 +1314,24 @@ class AccountViewModel: ObservableObject {
     }
 
     func deleteLedgerEntry(_ entry: LedgerEntry) {
-        if let id = entry.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
         if let pairId = LedgerTransfer.pairId(from: entry.notes) {
             let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
             request.predicate = NSPredicate(format: "notes CONTAINS %@ AND SELF != %@", LedgerTransfer.searchToken(for: pairId), entry)
             if let counterparts = try? context.fetch(request) {
-                counterparts.forEach { counterpart in
-                    if let id = counterpart.id { CloudDeletionQueue.record(entity: "ledger_entry", id: id) }
-                    context.delete(counterpart)
-                }
+                counterparts.forEach { discardLedgerEntry($0) }
             }
         }
-        context.delete(entry)
+        discardLedgerEntry(entry)
         saveContext()
         refreshLedgerEntries()
+        CloudLocalChange.enqueuePush()
+    }
+
+    private func discardLedgerEntry(_ entry: LedgerEntry) {
+        if let id = entry.id {
+            CloudDeletionQueue.record(entity: "ledger_entry", id: id)
+        }
+        context.delete(entry)
     }
     
     // MARK: - Sample Data for Testing
@@ -1398,10 +1413,11 @@ class AccountViewModel: ObservableObject {
         do {
             let entries = try context.fetch(request)
             for entry in entries {
-                context.delete(entry)
+                discardLedgerEntry(entry)
             }
             saveContext()
             refreshLedgerEntries()
+            CloudLocalChange.enqueuePush()
             print("✅ Removed \(entries.count) sample data entries")
             return entries.count
         } catch {
@@ -1478,11 +1494,12 @@ class AccountViewModel: ObservableObject {
             }
             
             for entry in matchingEntries {
-                context.delete(entry)
+                discardLedgerEntry(entry)
             }
             
             saveContext()
             refreshLedgerEntries()
+            CloudLocalChange.enqueuePush()
         } catch {
             print("Error deleting paycheck occurrence transaction: \(error)")
         }
@@ -1497,13 +1514,11 @@ class AccountViewModel: ObservableObject {
             entries = raw.compactMap { $0 as? LedgerEntry }
         }
         for entry in entries {
-            if let id = entry.id {
-                CloudDeletionQueue.record(entity: "ledger_entry", id: id)
-            }
-            context.delete(entry)
+            discardLedgerEntry(entry)
         }
         saveContext()
         refreshLedgerEntries()
+        CloudLocalChange.enqueuePush()
     }
     
     func entries(on date: Date, account: Account? = nil) -> [LedgerEntry] {
@@ -1739,12 +1754,13 @@ class AccountViewModel: ObservableObject {
             
             // Delete all entries individually (works better with CloudKit)
             for entry in allEntries {
-                context.delete(entry)
+                discardLedgerEntry(entry)
             }
             
             try context.save()
             invalidateCategoryUsageCache()
             refreshLedgerEntries()
+            CloudLocalChange.enqueuePush()
             return (true, "All transactions cleared successfully")
         } catch {
             return (false, "Error clearing transactions: \(error.localizedDescription)")

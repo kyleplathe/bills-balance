@@ -11,6 +11,32 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+/// Series ids the user ended with "this and future". Later fetches must not mint new occurrences.
+enum RecurringSeriesStop {
+    private static let key = "bills.endedSeriesIDs"
+
+    static func end(_ seriesId: UUID) {
+        var ids = Set(stored)
+        ids.insert(seriesId.uuidString.lowercased())
+        UserDefaults.standard.set(Array(ids), forKey: key)
+    }
+
+    static func isEnded(_ seriesId: UUID?) -> Bool {
+        guard let seriesId else { return false }
+        return stored.contains(seriesId.uuidString.lowercased())
+    }
+
+    static func clear(_ seriesId: UUID) {
+        var ids = Set(stored)
+        ids.remove(seriesId.uuidString.lowercased())
+        UserDefaults.standard.set(Array(ids), forKey: key)
+    }
+
+    private static var stored: [String] {
+        UserDefaults.standard.stringArray(forKey: key) ?? []
+    }
+}
+
 @MainActor
 class BillViewModel: ObservableObject {
     @Published var bills: [Bill] = []
@@ -375,11 +401,12 @@ class BillViewModel: ObservableObject {
         case .missing:
             return
         case .removed(let id):
-            saveContext()
-            if let id {
-                syncBillDeletionToCloud(id: id)
-            }
+        saveContext()
+        if let id {
+            syncBillDeletionToCloud(id: id)
         }
+        CloudLocalChange.enqueuePush()
+    }
     }
 
     /// Skips a single recurring occurrence. Creates the following occurrence first when deleting
@@ -512,10 +539,32 @@ class BillViewModel: ObservableObject {
     private func endRecurrence(on bill: Bill) {
         bill.recurrenceType = "none"
         bill.recurrenceInterval = 0
-        bill.updatedAt = Date()
+        CloudLocalChange.markUnsynced(bill)
         saveContext()
         syncBillUpsertToCloud(bill)
         refreshVisibleBillsFromStore()
+        CloudLocalChange.enqueuePush()
+    }
+
+    private func queueBillDeletion(_ bill: Bill) {
+        if let id = bill.id {
+            CloudDeletionQueue.record(entity: "bill", id: id)
+        }
+    }
+
+    /// Paid rows with no series id are what `ensureUpcomingOccurrences` uses to mint the next Affirm-style bill.
+    private func stopOrphanRegeneration(name: String?, amount: Decimal?) {
+        guard let name, let amount else { return }
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "name == %@ AND seriesId == nil AND recurrenceType != %@", name, "none")
+        let orphans = (try? context.fetch(request)) ?? []
+        for orphan in orphans {
+            guard let orphanAmount = orphan.amount?.decimalValue,
+                  DuplicateBillGuard.amountsMatch(orphanAmount, amount) else { continue }
+            orphan.recurrenceType = "none"
+            orphan.recurrenceInterval = 0
+            CloudLocalChange.markUnsynced(orphan)
+        }
     }
     
     // MARK: - Toggle Paid Status
@@ -532,10 +581,15 @@ class BillViewModel: ObservableObject {
         // Prevent multiple rapid calls that could create duplicates
         let wasPaid = bill.isPaid
         bill.isPaid.toggle()
+        if bill.isPaid && !wasPaid {
+            bill.paidDate = Date()
+        } else if !bill.isPaid && wasPaid {
+            bill.paidDate = nil
+        }
+        CloudLocalChange.markUnsynced(bill)
         
         if bill.isPaid && !wasPaid {
             // Marking as paid
-            bill.paidDate = Date()
             AutoPaySkipStore.clear(billId: bill.id, dueDate: bill.dueDate)
             if !viaAutoPay {
                 notificationManager.cancelNotification(for: bill)
@@ -589,11 +643,11 @@ class BillViewModel: ObservableObject {
                                                                 satsAmount: satsAmount,
                                                                 feeAmount: walletFee > 0 ? walletFee : nil)
                 entry?.isReconciledFlag = false
+                entry?.pendingFlag = true
             }
             // For $0 bills, just mark as paid without creating ledger entry
         } else if !bill.isPaid && wasPaid {
             // Unmarking as paid
-            bill.paidDate = nil
             notificationManager.cancelNotification(for: bill)
             if let recurrenceType = bill.recurrenceType, recurrenceType != "none" {
                 removeUpcomingBill(for: bill)
@@ -615,6 +669,7 @@ class BillViewModel: ObservableObject {
             print("Error saving bill toggle: \(error)")
         }
         syncPaidStatusToCloud(bill)
+        CloudLocalChange.enqueuePush()
         
         // Remove from tracking after a short delay
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -674,6 +729,7 @@ class BillViewModel: ObservableObject {
                                                 satsAmount: nil,
                                                 feeAmount: walletFee > 0 ? walletFee : nil)
             entry?.isReconciledFlag = false
+            entry?.pendingFlag = true
         } else {
             // No account assigned - just use bill amount (no fees ever applied)
             accountViewModel?.recordLedgerEntry(for: bill,
@@ -727,6 +783,7 @@ class BillViewModel: ObservableObject {
             AutoPaySkipStore.clear(billId: bill.id, dueDate: bill.dueDate)
             notificationManager.cancelNotification(for: bill)
         }
+        CloudLocalChange.markUnsynced(bill)
 
         if let recurrenceType = bill.recurrenceType, recurrenceType != "none" {
             generateNextRecurringBill(from: bill)
@@ -739,6 +796,7 @@ class BillViewModel: ObservableObject {
         }
         refreshVisibleBillsFromStore()
         syncPaidStatusToCloud(bill)
+        CloudLocalChange.enqueuePush()
     }
 
     /// Recurring series drop out of the Bills list once the paid row is older than 3 days.
@@ -849,14 +907,20 @@ class BillViewModel: ObservableObject {
             entry?.btcPriceAtTransaction = NSDecimalNumber(decimal: price)
         }
         entry?.isReconciledFlag = true
+        entry?.pendingFlag = false
+        if let entry {
+            CloudLocalChange.markUnsynced(entry)
+        }
 
         saveContextAndRefresh()
+        CloudLocalChange.enqueuePush()
     }
 
     @discardableResult
     private func generateNextRecurringBill(from bill: Bill) -> Bool {
         guard let recurrenceType = bill.recurrenceType, recurrenceType != "none",
               let dueDate = bill.dueDate else { return false }
+        if RecurringSeriesStop.isEnded(bill.seriesId) { return false }
         
         if bill.seriesId == nil {
             bill.seriesId = UUID()
@@ -948,7 +1012,7 @@ class BillViewModel: ObservableObject {
         nextBill.isPaid = false
         nextBill.seriesId = seriesId
         nextBill.createdAt = Date()
-        nextBill.updatedAt = Date()
+        CloudLocalChange.markUnsynced(nextBill)
         nextBill.paymentCard = bill.paymentCard
         nextBill.account = bill.account
         nextBill.category = bill.category
@@ -987,6 +1051,7 @@ class BillViewModel: ObservableObject {
                 return !candidate.isPaid && calendar.isDate(candidateDue, inSameDayAs: nextDate)
             }) {
                 notificationManager.cancelNotification(for: upcoming)
+                queueBillDeletion(upcoming)
                 context.delete(upcoming)
             }
         } catch {
@@ -1018,6 +1083,7 @@ class BillViewModel: ObservableObject {
             if recurrenceType == "none" {
                 for futureBill in futureBills {
                     notificationManager.cancelNotification(for: futureBill)
+                    queueBillDeletion(futureBill)
                     context.delete(futureBill)
                 }
                 return
@@ -1061,6 +1127,7 @@ class BillViewModel: ObservableObject {
             let seriesBills = try context.fetch(request)
             for futureBill in seriesBills where futureBill != bill {
                 notificationManager.cancelNotification(for: futureBill)
+                queueBillDeletion(futureBill)
                 context.delete(futureBill)
             }
         } catch {
@@ -1081,8 +1148,13 @@ class BillViewModel: ObservableObject {
         }
         guard let seriesId = bill.seriesId else {
             endRecurrence(on: bill)
+            stopOrphanRegeneration(name: bill.name, amount: bill.amount?.decimalValue)
+            saveContext()
+            CloudLocalChange.enqueuePush()
             return
         }
+        RecurringSeriesStop.end(seriesId)
+        stopOrphanRegeneration(name: bill.name, amount: bill.amount?.decimalValue)
 
         let request = NSFetchRequest<Bill>(entityName: "Bill")
         request.predicate = NSPredicate(format: "seriesId == %@", seriesId as CVarArg)
@@ -1112,11 +1184,12 @@ class BillViewModel: ObservableObject {
             for kept in earlier {
                 kept.recurrenceType = "none"
                 kept.recurrenceInterval = 0
-                kept.updatedAt = Date()
+                CloudLocalChange.markUnsynced(kept)
             }
 
             saveContext()
             refreshVisibleBillsFromStore()
+            CloudLocalChange.enqueuePush()
             for kept in earlier {
                 syncBillUpsertToCloud(kept)
             }
@@ -1166,6 +1239,7 @@ class BillViewModel: ObservableObject {
                 for bill in sortedBills.dropFirst() {
                     print("🗑️ Removing duplicate bill: \(bill.name ?? "Unknown") - \(bill.dueDate?.formatted() ?? "No date")")
                     notificationManager.cancelNotification(for: bill)
+                    queueBillDeletion(bill)
                     context.delete(bill)
                     removedCount += 1
                 }
@@ -1201,6 +1275,7 @@ class BillViewModel: ObservableObject {
             
             // Delete all bills individually (works better with CloudKit)
             for bill in allBills {
+                queueBillDeletion(bill)
                 context.delete(bill)
             }
             
@@ -1257,6 +1332,7 @@ class BillViewModel: ObservableObject {
                 for bill in sortedBills.dropFirst() {
                     print("🗑️ Removing duplicate: \(bill.name ?? "Unknown") - \(bill.dueDate?.formatted() ?? "No date")")
                     notificationManager.cancelNotification(for: bill)
+                    queueBillDeletion(bill)
                     context.delete(bill)
                     totalRemoved += 1
                 }

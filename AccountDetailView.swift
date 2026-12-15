@@ -1084,11 +1084,14 @@ struct AccountDetailView: View {
             entry.usdAmount = NSDecimalNumber(decimal: frozenUSD)
         }
 
-        // Mark as reconciled
+        // Mark as reconciled and push the cleared state.
         entry.isReconciledFlag = true
+        entry.pendingFlag = false
+        CloudLocalChange.markUnsynced(entry)
         
         // Save and refresh
         accountViewModel.saveContext()
+        CloudLocalChange.enqueuePush()
         accountViewModel.fetchAccounts()
         loadTransactions()
         
