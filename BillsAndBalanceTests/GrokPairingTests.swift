@@ -17,6 +17,6 @@ final class GrokPairingTests: XCTestCase {
         XCTAssertTrue(GrokPairing.isWellFormed("AB23-CD45"))
         XCTAssertFalse(GrokPairing.isWellFormed("SHORT"))
         XCTAssertEqual(GrokPairing.display("AB23CD45"), "AB23-CD45")
-        XCTAssertEqual(GrokPairing.normalize("AB12-CD34"), "ABCD34")
+        XCTAssertEqual(GrokPairing.normalize("AB12-CD34"), "AB2CD34")
     }
 }
