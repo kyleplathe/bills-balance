@@ -47,7 +47,7 @@ describe("oauth discovery", () => {
   })
 
   it("accepts a pairing code typed with a hyphen or spaces", () => {
-    expect(normalizePairCode("ab12-cd34")).toBe("AB12CD34")
-    expect(normalizePairCode(" ab12 cd34 ")).toBe("AB12CD34")
+    expect(normalizePairCode("ab23-cd45")).toBe("AB23CD45")
+    expect(normalizePairCode(" ab23 cd45 ")).toBe("AB23CD45")
   })
 })

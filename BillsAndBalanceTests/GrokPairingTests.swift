@@ -13,9 +13,10 @@ final class GrokPairingTests: XCTestCase {
     }
 
     func testNormalizeIgnoresHyphenAndCase() {
-        XCTAssertEqual(GrokPairing.normalize("ab12-cd34"), "AB12CD34")
-        XCTAssertTrue(GrokPairing.isWellFormed("AB12-CD34"))
+        XCTAssertEqual(GrokPairing.normalize("ab23-cd45"), "AB23CD45")
+        XCTAssertTrue(GrokPairing.isWellFormed("AB23-CD45"))
         XCTAssertFalse(GrokPairing.isWellFormed("SHORT"))
-        XCTAssertEqual(GrokPairing.display("AB12CD34"), "AB12-CD34")
+        XCTAssertEqual(GrokPairing.display("AB23CD45"), "AB23-CD45")
+        XCTAssertEqual(GrokPairing.normalize("AB12-CD34"), "ABCD34")
     }
 }
