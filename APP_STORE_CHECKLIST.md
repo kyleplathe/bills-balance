@@ -4,7 +4,7 @@ Print this page. Check boxes as you go. Copy-paste text lives in `APP_STORE_LIST
 
 **App:** Bills & Balance  
 **Bundle ID:** `com.kyle.billsandbalance`  
-**Version / build:** 1.0.1 (9) — next update after 1.0 (8) is live  
+**Version / build:** 1.1.0 (10) — Grok-friendly checkbook update  
 **Team:** `3GG234YCUT`  
 **Category:** Finance  
 **Date:** _______________
@@ -40,11 +40,11 @@ https://github.com/kyleplathe/bills-balance/issues
 Copy from `APP_STORE_LISTING.md` into **App Store Connect → Apps → Bills & Balance → the iOS 1.0 version** (English (U.S.)). These fields do not fill themselves.
 
 - [x] Name: Bills & Balance
-- [x] Subtitle: Local checkbook for bills
+- [ ] Subtitle: Grok-friendly checkbook
 - [x] Category: Finance
 - [x] Age rating: 4+
 - [x] Copyright: Instakyle Tech Solutions LLC (c) 2026
-- [x] App Privacy: data collected = **none**; tracking = **No**
+- [ ] App Privacy: email and financial info only when cloud sync is on; tracking = **No**
 - [x] Description — version page, **Description** box (text in `APP_STORE_LISTING.md`)
 - [x] Keywords — version page, **Keywords** (`bills,checkbook,ledger,pay,recurring,calendar,accounts,balance,local,reminders`)
 - [x] What’s New — not shown for first 1.0 version
@@ -151,13 +151,13 @@ Optional Face ID is in Manage Accounts → Privacy. Notifications are requested 
 - [ ] Approved → set release (manual or automatic)
 - [ ] Rejected → read the note, fix, bump **build** (10, 11, …), keep marketing version 1.0.1, archive, upload, reply in Resolution Center
 
-## 1.0.1 update (after 1.0 is Ready for Sale)
+## 1.1.0 update
 
-Do not upload another 1.0 build. In App Store Connect: **+ Version → 1.0.1**, paste What’s New from `APP_STORE_LISTING.md`, archive **1.0.1 (9)**, attach that build, submit.
+In App Store Connect: **+ Version → 1.1.0**, paste What’s New from `APP_STORE_LISTING.md`, archive **1.1.0 (10)**, attach that build, update privacy labels for optional cloud sync, and submit.
 
-- Marketing version (`CFBundleShortVersionString`): **1.0.1** — what customers see
-- Build (`CFBundleVersion`): **9** — must always go up (never reuse 8)
-- What’s New: required from 1.0.1 onward
+- Marketing version (`CFBundleShortVersionString`): **1.1.0** — what customers see
+- Build (`CFBundleVersion`): **10** — must always go up
+- What’s New: required
 
 **Notes**
 

@@ -1,6 +1,6 @@
 # Feature Implementation Status
 
-Updated December 12, 2026.
+Updated December 18, 2026.
 
 ## Implemented
 
@@ -17,7 +17,8 @@ Updated December 12, 2026.
 - On-device Core Data; optional email sign-in and confirmed upload to Supabase; optional Face ID lock; user-initiated Files / iCloud Drive export
 - Personal / business scope, per-card monthly spending versus payments, and a Schedule C tax expense report with CSV export
 - Statement import keeps `externalId` and `merchantName`, and shows a reconciliation delta when a statement ending balance is set
-- Onboarding: Start Empty vs Try Sample Data
+- Onboarding: Start Empty vs Try Sample Data, including recent spending so Activity is populated
+- Connect Grok: pairing code in Manage Accounts after sign-in and upload
 - Privacy policy and support links in Manage Accounts
 
 ## Intentionally parked
@@ -25,7 +26,7 @@ Updated December 12, 2026.
 - CloudKit auto-sync (`cloudKitContainerOptions` stays nil; entitlements have no iCloud)
 - The older bills-only Supabase WIP in `Parked/SupabaseWIP/` is not in the target. Sync lives in `CloudSync.swift`.
 - Automatic bank feeds. Plaid is a column and a source value. Import remains CSV/JSON and manual entry.
-- Cloudflare Worker deploy. `mcp/` is ready; publish it with Wrangler from an authenticated machine.
+- The MCP worker is live at `https://bills-balance-mcp.kyleplathe.workers.dev/mcp`. Pairing-code hyphen handling still needs a Worker redeploy if that change is not already published.
 - Statement import rewrite
 
 ## Tests

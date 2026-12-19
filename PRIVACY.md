@@ -1,9 +1,9 @@
 # Privacy Policy
 
 **Bills & Balance**  
-Last updated: December 12, 2026
+Last updated: December 18, 2026
 
-Bills & Balance is a local-first checkbook and bills app for iPhone and iPad. Cloud sync is optional.
+Bills & Balance is a local-first checkbook and bills app for iPhone and iPad. Cloud sync and connecting Grok are optional.
 
 ## Your data stays on this device
 
@@ -12,6 +12,10 @@ Accounts, bills, income, and transactions are stored on your device using Core D
 ## Optional cloud account
 
 If you sign in and upload, a copy of your ledger is stored in your Supabase project. Row level security limits that copy to your user. The app uses the anon key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
+
+## Connect Grok
+
+After the books are uploaded, Manage Accounts can create a pairing code that expires in 10 minutes. You type that code when Grok, or another MCP client, asks to connect. The assistant then uses the synced ledger under the access you grant. Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI. You can stop by signing out or by not issuing another code.
 
 ## Backup
 
@@ -35,7 +39,7 @@ If you add a digital wallet set to Bitcoin, the app may fetch public market pric
 
 ## What we do not collect
 
-We do not collect contact info, financial info, location, or analytics for our own servers. We do not sell data. We do not use tracking.
+Signed out, we do not collect contact info, financial info, location, or analytics. We do not sell data. We do not use tracking. Email and financial info are sent only when you turn on cloud sync.
 
 ## Contact
 

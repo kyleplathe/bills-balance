@@ -51,6 +51,7 @@ struct ManageAccountsView: View {
         Form {
             accountsSection
             CloudSyncSettingsSection()
+            GrokPairingSection()
             backupSection
             privacySection
             dataManagementSection

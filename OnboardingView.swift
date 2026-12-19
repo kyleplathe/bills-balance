@@ -24,7 +24,12 @@ struct OnboardingView: View {
         OnboardingPage(
             systemImage: "building.columns",
             title: "Know what’s left",
-            description: "Cleared and available balance across every account, in one place."
+            description: "Cleared and available balance across every account, including bills the bank has not settled yet."
+        ),
+        OnboardingPage(
+            systemImage: "sparkles",
+            title: "Grok-friendly",
+            description: "Sign in, pair Grok, and ask it to check balances, upcoming bills, and what you can still spend."
         )
     ]
 

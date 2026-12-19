@@ -13,7 +13,8 @@ Physical-device rows below are still yours before you tap Submit.
 - [ ] Delete the app, install a Release or TestFlight build
 - [ ] Onboarding Skip does **not** show the notification permission dialog
 - [ ] Start Empty / Try Sample Data **does** show the notification dialog after the Smart Notifications page
-- [ ] Try Sample Data seeds checking, savings, and bills
+- [ ] Try Sample Data seeds checking, savings, bills, income, and recent transactions
+- [ ] Manage Accounts shows Connect Grok, and a pairing code appears only after sign-in and upload
 
 ## Core money
 

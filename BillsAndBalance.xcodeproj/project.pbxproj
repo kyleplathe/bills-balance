@@ -85,6 +85,8 @@
 		E5E100232FDC0001004756CF /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100132FDC0001004756CF /* CloudSync.swift */; };
 		E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100142FDC0001004756CF /* CloudSyncViews.swift */; };
 		E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */; };
+		A1B2C3112FDCB001004756CF /* GrokPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3012FDCB001004756CF /* GrokPairing.swift */; };
+		A1B2C3312FDCB001004756CF /* GrokPairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3212FDCB001004756CF /* GrokPairingTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -180,6 +182,8 @@
 		E5E100132FDC0001004756CF /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		E5E100142FDC0001004756CF /* CloudSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncViews.swift; sourceTree = "<group>"; };
 		E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaxExpenseReportView.swift; sourceTree = "<group>"; };
+		A1B2C3012FDCB001004756CF /* GrokPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokPairing.swift; sourceTree = "<group>"; };
+		A1B2C3212FDCB001004756CF /* GrokPairingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokPairingTests.swift; sourceTree = "<group>"; };
 		E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "BillsAndBalance 2.xcdatamodel"; sourceTree = "<group>"; };
 		E5E100312FDC0001004756CF /* Config/Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Shared.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -245,6 +249,7 @@
 				E5E100122FDC0001004756CF /* LedgerFields.swift */,
 				E5E100132FDC0001004756CF /* CloudSync.swift */,
 				E5E100142FDC0001004756CF /* CloudSyncViews.swift */,
+				A1B2C3012FDCB001004756CF /* GrokPairing.swift */,
 				E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */,
 				E5E100312FDC0001004756CF /* Config/Shared.xcconfig */,
 				DE63A1032FDC9603004756CF /* BillBtcBacktest.swift */,
@@ -376,6 +381,7 @@
 				DE61B1022FDC9202004756CF /* MoneyLogicTests.swift */,
 				DE61B3022FDC9203004756CF /* CloudSyncTests.swift */,
 				DE61B5022FDC9205004756CF /* BitcoinDeflationTests.swift */,
+				A1B2C3212FDCB001004756CF /* GrokPairingTests.swift */,
 			);
 			path = BillsAndBalanceTests;
 			sourceTree = "<group>";
@@ -540,6 +546,7 @@
 				E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */,
 				E5E100232FDC0001004756CF /* CloudSync.swift in Sources */,
 				E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */,
+				A1B2C3112FDCB001004756CF /* GrokPairing.swift in Sources */,
 				E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */,
 				DE63A2032FDC9603004756CF /* BillBtcBacktest.swift in Sources */,
 				DE61A2042FDC9104004756CF /* RelativeDateFormatter.swift in Sources */,
@@ -569,6 +576,7 @@
 				DE61B2022FDC9202004756CF /* MoneyLogicTests.swift in Sources */,
 				DE61B4022FDC9204004756CF /* CloudSyncTests.swift in Sources */,
 				DE61B6022FDC9206004756CF /* BitcoinDeflationTests.swift in Sources */,
+				A1B2C3312FDCB001004756CF /* GrokPairingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -716,7 +724,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = BillsAndBalance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_ASSET_PATHS = "\"Preview Content\"";
 				DEVELOPMENT_TEAM = 3GG234YCUT;
 				ENABLE_PREVIEWS = YES;
@@ -735,7 +743,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -755,7 +763,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = BillsAndBalance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_ASSET_PATHS = "\"Preview Content\"";
 				DEVELOPMENT_TEAM = 3GG234YCUT;
 				ENABLE_PREVIEWS = YES;
@@ -774,7 +782,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -789,10 +797,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -807,10 +815,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

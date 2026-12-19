@@ -1,6 +1,6 @@
 # TestFlight and App Store submit
 
-Code for v1 is archive-ready after a clean Release build. Apple still requires you to finish these in App Store Connect and Xcode.
+Code for 1.1.0 (10) is the Grok-friendly checkbook release. Archive only after a clean Release build and simulator QA. Apple still requires the listing, privacy labels, and screenshots in App Store Connect.
 
 ## Before upload
 
