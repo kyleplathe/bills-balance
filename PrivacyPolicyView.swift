@@ -13,6 +13,9 @@ struct PrivacyPolicyView: View {
                     policySection("Optional cloud account") {
                         AppLegal.cloudSyncSummary + " We do not sell data. CoinGecko price requests stay identity-free."
                     }
+                    policySection("Connect Grok") {
+                        AppLegal.grokSummary + " A pairing code expires after 10 minutes. You can stop using Grok at any time by signing out or by not creating another code."
+                    }
                     policySection("Backup") {
                         "Export Backup writes a file you choose to save in Files, iCloud Drive, or another app. The file includes accounts, transactions, bills, and income. Nothing is uploaded unless you share that file."
                     }
@@ -31,7 +34,7 @@ struct PrivacyPolicyView: View {
                     policySection("Contact") {
                         "Questions: open a support issue from Manage Accounts."
                     }
-                    Text("Last updated December 12, 2026")
+                    Text("Last updated December 18, 2026")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

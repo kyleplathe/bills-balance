@@ -91,7 +91,8 @@ struct BillsAndBalanceApp: App {
                             bootstrap.billViewModel.updateAppBadge()
                             SampleDataSeeder.seedIfNeeded(
                                 accountViewModel: bootstrap.accountViewModel,
-                                billViewModel: bootstrap.billViewModel
+                                billViewModel: bootstrap.billViewModel,
+                                paycheckViewModel: bootstrap.paycheckViewModel
                             )
                         }
                         .overlay {

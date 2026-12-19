@@ -1,5 +1,6 @@
 import CoreData
 import SwiftUI
+import UIKit
 
 struct CloudSyncSettingsSection: View {
     @Environment(\.managedObjectContext) private var context
@@ -71,7 +72,7 @@ struct CloudSyncSettingsSection: View {
         } header: {
             Text("Cloud Sync")
         } footer: {
-            Text("Signing in uploads this device’s books. After that, changes sync when you open the app, come back to it, or edit your books. Sync Now still runs right away. Upload My Local Data sends everything again and lists each table’s row count, or the exact error. A newer row wins.")
+            Text("Signing in uploads this device’s books. After that, changes sync when you open the app, come back to it, or edit your books. Sync Now still runs right away. Upload My Local Data sends everything again and lists each table’s row count, or the exact error. A newer row wins. Connect Grok after the first upload.")
         }
         .task {
             await sync.prepareSession()
@@ -107,3 +108,73 @@ struct CloudSyncSettingsSection: View {
         }
     }
 }
+
+struct GrokPairingSection: View {
+    @ObservedObject private var sync = CloudSyncService.shared
+    @State private var issued: GrokPairing.IssuedCode?
+    @State private var message: String?
+    @State private var isIssuing = false
+
+    var body: some View {
+        Section {
+            if !sync.isConfigured {
+                Text("Cloud sync has to be configured before Grok can connect.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if sync.email == nil {
+                Text("Sign in under Cloud Sync, upload this device, then create a pairing code.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if !sync.didUpload {
+                Text("Upload this device’s books first. Grok reads the synced ledger, not a file sitting only on the phone.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button(issued == nil ? "Create Pairing Code" : "Create New Pairing Code") {
+                    Task { await issueCode() }
+                }
+                .disabled(isIssuing || sync.isWorking)
+                if let issued {
+                    LabeledContent("Pairing code", value: GrokPairing.display(issued.code))
+                        .textSelection(.enabled)
+                    LabeledContent("Expires", value: issued.expiresAt.formatted(date: .omitted, time: .shortened))
+                    Button("Copy Pairing Code") {
+                        UIPasteboard.general.string = issued.code
+                    }
+                }
+                LabeledContent("Grok connector", value: GrokPairing.mcpURL)
+                    .textSelection(.enabled)
+                Button("Copy Connector URL") {
+                    UIPasteboard.general.string = GrokPairing.mcpURL
+                }
+            }
+            if isIssuing {
+                Text("Creating a pairing code…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            Text("Connect Grok")
+        } footer: {
+            Text("Grok can read balances, upcoming bills, and cleared versus available money, then help you stay ahead of what the bank has not settled yet. Add the connector URL in Grok, enter the pairing code when asked, and keep write access only if you want Grok to record bills or payments. Codes last 10 minutes. Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI.")
+        }
+    }
+
+    private func issueCode() async {
+        message = nil
+        isIssuing = true
+        defer { isIssuing = false }
+        do {
+            issued = try await sync.issueGrokPairingCode()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+

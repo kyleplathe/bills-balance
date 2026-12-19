@@ -10,6 +10,7 @@ A local-first iOS checkbook and bills app: recurring bills, multi-account ledger
 - **Activity** — week / month / year spending, income, fees, categories, and per-card spending versus payments
 - **Tax** — Schedule C categories and a tax expense report with CSV export
 - **Extras** — onboarding with sample data, optional Face ID lock, CoinGecko BTC price only after a Bitcoin digital wallet
+- **Grok** — after optional cloud sync, Manage Accounts → Connect Grok creates a pairing code. Grok can then read balances, upcoming bills, and available money, and record changes if you grant write access
 
 ## Available balance
 

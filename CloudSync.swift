@@ -499,6 +499,39 @@ final class CloudSyncService: ObservableObject {
         status = "Signed in"
     }
 
+    /// Replaces any unused pairing code for this user and returns a new one.
+    /// The code expires in 10 minutes and can be typed into Grok’s connect page.
+    func issueGrokPairingCode() async throws -> GrokPairing.IssuedCode {
+        guard email != nil else {
+            throw CloudSyncError.server("Sign in before connecting Grok.")
+        }
+        guard didUpload else {
+            throw CloudSyncError.server("Upload this device’s books before connecting Grok.")
+        }
+        let token = try await accessToken()
+        let userId = try await userId()
+        try await send(
+            path: "pair_codes?user_id=eq.\(userId)",
+            method: "DELETE",
+            body: nil,
+            token: token
+        )
+        let code = GrokPairing.makeCode()
+        let expiresAt = Date().addingTimeInterval(GrokPairing.lifetime)
+        try await send(
+            path: "pair_codes",
+            method: "POST",
+            body: [
+                "code": code,
+                "user_id": userId,
+                "expires_at": CloudSyncDates.format(expiresAt)
+            ],
+            token: token,
+            prefer: "return=minimal"
+        )
+        return GrokPairing.IssuedCode(code: code, expiresAt: expiresAt)
+    }
+
     func signOut() async {
         try? await client?.auth.signOut()
         email = nil

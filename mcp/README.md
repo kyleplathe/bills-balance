@@ -14,11 +14,11 @@ Copy `.dev.vars.example` to `.dev.vars` for local `wrangler dev`. Do not commit 
 
 ## Auth
 
-Every MCP request without a valid access token, including `initialize` and `tools/list`, returns HTTP 401. `WWW-Authenticate` points at `/.well-known/oauth-protected-resource/mcp` and includes `scope`. Clients register at `POST /register`, then complete PKCE at `/authorize` and `/token`. The consent page asks for the pairing code from the app. Tokens are stored as SHA-256 hashes in `oauth_tokens`. Scopes are `ledger:read` and `ledger:write`.
+Every MCP request without a valid access token, including `initialize` and `tools/list`, returns HTTP 401. `WWW-Authenticate` points at `/.well-known/oauth-protected-resource/mcp` and includes `scope`. Clients register at `POST /register`, then complete PKCE at `/authorize` and `/token`. The consent page asks for the pairing code from Manage Accounts → Connect Grok. Hyphens and spaces in the typed code are ignored. Tokens are stored as SHA-256 hashes in `oauth_tokens`. Scopes are `ledger:read` and `ledger:write`.
 
 ## Deploy
 
-This environment cannot publish the Worker. From a machine signed into Cloudflare:
+The live connector is `https://bills-balance-mcp.kyleplathe.workers.dev/mcp`. From a machine signed into Cloudflare:
 
 ```bash
 npm install

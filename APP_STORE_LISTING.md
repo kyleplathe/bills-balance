@@ -2,7 +2,7 @@
 
 Use this in App Store Connect. Host `PRIVACY.md` publicly (this GitHub file is the in-app / Connect URL until you put it on a simple webpage).
 
-**Current binary:** 1.0.1 (9). First listing was 1.0 (8).
+**Current binary:** 1.1.0 (10). Previous listing was 1.0.1 (9).
 
 ## URLs
 
@@ -13,28 +13,31 @@ Use this in App Store Connect. Host `PRIVACY.md` publicly (this GitHub file is t
 ## Name and category
 
 - **Name:** Bills & Balance
-- **Subtitle:** Local checkbook for bills
+- **Subtitle:** Grok-friendly checkbook
 - **Category:** Finance (already `public.app-category.finance`)
 - **Age rating:** 4+ (no user-generated public content, no gambling)
 
 ## Description
 
-Bills & Balance is a simple checkbook for your phone. See what’s due, what’s been paid, and what’s left — without signing up or sending your numbers to a server.
+Bills & Balance is a checkbook that stays ahead of the bank. See what’s due, what has cleared, and what you can still spend after the bills that have not settled yet.
 
-If other money apps feel like too much, this one is closer to paper: bills on a calendar, a running balance, and reminders when something is coming due.
+Use it on its own, with no account. Or sign in, pair Grok, and ask it to manage the books with you: balances, upcoming bills, activity, and the gap between cleared money and what is still waiting to post.
 
 • Recurring bills with reminders and auto-pay
 • Several accounts, with cleared and available balances
 • A calendar for bills and income
-• Activity by week, month, and year — just to see what happened
+• Activity by week, month, and year
 • Optional Face ID lock
 • Backup to Files or iCloud Drive when you export
+• Optional cloud sync, then a pairing code so Grok can work from the same books
 
-Your data stays on this iPhone or iPad until you export it.
+Your data stays on this iPhone or iPad until you sign in or export it.
+
+Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI.
 
 ## Keywords (100 character limit)
 
-bills,checkbook,ledger,pay,recurring,calendar,accounts,balance,local,reminders
+bills,checkbook,ledger,grok,balance,recurring,calendar,accounts,mcp,reminders
 
 ## What’s New (1.0)
 
@@ -44,23 +47,38 @@ First release. A simple checkbook for bills, accounts, a calendar, and optional 
 
 Activity reports use the system Week / Month / Year picker. Recent transfers show the right direction. Bitcoin Deflation share cards can be saved to Photos, with a dated stamp and quote.
 
+## What’s New (1.1.0)
+
+Connect Grok to the same books you keep on this device. After you sign in and upload, create a pairing code in Manage Accounts. Grok can then check balances, upcoming bills, and available money so you stay ahead of what the bank has not settled yet. Sample data now includes recent spending so Activity has something to show. Cloud sync, card reports, and Schedule C totals are included.
+
 ## App Privacy nutrition labels
 
-Data collected by the developer: **none**.
+Data collected by the developer, only if the user signs in to cloud sync:
 
-Do not declare contact info, financial info, or location as collected.
+- Contact Info → Email Address. Linked to the user. Used for App Functionality. Not used for tracking.
+- Financial Info → Other Financial Info. Linked to the user. Used for App Functionality. Not used for tracking.
 
-Optional third-party: CoinGecko is contacted only after the user adds a Bitcoin digital wallet, for public market prices. That traffic is not linked to an identity in this app. If App Store Connect asks you to disclose a third-party partner for this, list CoinGecko as not linked to the user.
+Signed out, the app collects nothing.
+
+Optional third-party: CoinGecko is contacted only after the user adds a Bitcoin digital wallet, for public market prices. That traffic is not linked to an identity in this app.
+
+Connecting Grok sends the already-synced ledger to the assistant the user authorizes with a pairing code. That connection is started by the user.
 
 Tracking: **No**.
 
 ## Review notes
 
-This app has no login. On first launch, choose **Try Sample Data** to populate demo checking/savings accounts and bills.
+This app can be used with no login. On first launch, choose **Try Sample Data** to populate demo checking and savings accounts, bills, income, and recent transactions.
 
-Data stays on device (Core Data). There is no cloud account and CloudKit is not enabled.
+Optional sign-in is in Balance → Manage Accounts → Cloud Sync. Review does not need an account.
+
+Data stays on device (Core Data) until the user signs in. CloudKit is not enabled.
+
+Connect Grok is optional and appears after sign-in and upload. It creates a 10-minute pairing code. Review does not need to connect Grok.
 
 This is a personal checkbook, not a bank, broker, or cryptocurrency wallet. It does not store keys, send or receive Bitcoin, or facilitate crypto transactions. Optional BTC is a local balance the user types in after adding a Digital Wallet set to BTC. Bitcoin Deflation is a historical comparison using public CoinGecko prices. It is hidden until that wallet exists.
+
+Grok is a trademark of xAI. The app is not affiliated with xAI. Grok is an optional assistant the user connects.
 
 Optional Face ID / device passcode lock is in Manage Accounts → Privacy.
 
@@ -68,7 +86,7 @@ Notifications are requested only after the Smart Notifications onboarding page (
 
 ## Screenshots
 
-Capture with **Try Sample Data** in light and/or dark mode. Do not include other apps in the frame.
+Capture with **Try Sample Data** in light mode. Do not include other apps in the frame.
 
 Required sizes for this binary (iPhone + iPad):
 
@@ -79,7 +97,7 @@ Apple scales the 6.9" set to smaller iPhones. Extra 6.1" / 6.7" sets are optiona
 
 Suggested frames:
 
-1. Bills tab with unpaid bills
+1. Bills tab with upcoming bills
 2. Balance tab with Total Balance + accounts
 3. Calendar month
 4. Activity (from the Period Activity chip)

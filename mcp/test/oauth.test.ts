@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { challengeHeader, isAllowedRedirect, metadata, protectedResource, resourceMatches } from "../src/oauth"
+import { challengeHeader, isAllowedRedirect, metadata, normalizePairCode, protectedResource, resourceMatches } from "../src/oauth"
 
 const origin = "https://bills-balance-mcp.example.workers.dev"
 
@@ -44,5 +44,10 @@ describe("oauth discovery", () => {
     expect(resourceMatches(origin, `${origin}/mcp?v=2`)).toBe(true)
     expect(resourceMatches(origin, "")).toBe(true)
     expect(resourceMatches(origin, "https://other.example/mcp")).toBe(false)
+  })
+
+  it("accepts a pairing code typed with a hyphen or spaces", () => {
+    expect(normalizePairCode("ab12-cd34")).toBe("AB12CD34")
+    expect(normalizePairCode(" ab12 cd34 ")).toBe("AB12CD34")
   })
 })

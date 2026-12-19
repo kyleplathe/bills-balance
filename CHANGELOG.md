@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Connect Grok from Manage Accounts with a 10-minute pairing code after cloud sync.
+- Sample data includes income, recent spending, and upcoming bills so Activity is not empty.
+- Onboarding and the App Store listing describe the Grok-friendly checkbook and available balance ahead of bank settlement.
+
 ## Unreleased
 
 - Optional email sign-in, confirmed local upload, and bidirectional sync for accounts, bills, income, transactions, categories, and import batches. Stale writes refetch. Deletes travel as tombstones.

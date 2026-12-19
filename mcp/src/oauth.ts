@@ -9,6 +9,10 @@ function page(title: string, body: string): Response {
 
 export const supportedScopes = ["ledger:read", "ledger:write"]
 
+export function normalizePairCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "")
+}
+
 export function metadata(origin: string): Record<string, unknown> {
   return {
     issuer: origin,
@@ -121,7 +125,7 @@ export async function authorize(request: Request, env: Env): Promise<Response> {
     const scope = url.searchParams.get("scope") ?? "ledger:read ledger:write"
     return page(
       "Connect Bills & Balance",
-      `<h1>Connect Bills &amp; Balance</h1><p>Enter the pairing code from the app.</p>
+      `<h1>Connect Bills &amp; Balance</h1><p>Enter the pairing code from Manage Accounts → Connect Grok. Hyphens are optional.</p>
        <form method="post">
          <input type="hidden" name="client_id" value="${escapeHtml(clientId)}"/>
          <input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}"/>
@@ -143,7 +147,7 @@ export async function authorize(request: Request, env: Env): Promise<Response> {
     .split(/\s+/)
     .filter((scope) => scope === "ledger:read" || scope === "ledger:write")
   const code = await anonRpc<string>(env, "mcp_consume_pair_code", {
-    p_code: String(form.get("pair_code") ?? ""),
+    p_code: normalizePairCode(String(form.get("pair_code") ?? "")),
     p_client_id: String(form.get("client_id") ?? ""),
     p_redirect_uri: String(form.get("redirect_uri") ?? ""),
     p_code_challenge: String(form.get("code_challenge") ?? ""),
