@@ -151,13 +151,13 @@ Optional Face ID is in Manage Accounts → Privacy. Notifications are requested 
 - [ ] Approved → set release (manual or automatic)
 - [ ] Rejected → read the note, fix, bump **build** (10, 11, …), keep marketing version 1.0.1, archive, upload, reply in Resolution Center
 
-## 1.0.1 update (after 1.0 is Ready for Sale)
+## 1.1.0 update
 
-Do not upload another 1.0 build. In App Store Connect: **+ Version → 1.0.1**, paste What’s New from `APP_STORE_LISTING.md`, archive **1.0.1 (9)**, attach that build, submit.
+In App Store Connect: **+ Version → 1.1.0**, paste What’s New from `APP_STORE_LISTING.md`, archive **1.1.0 (10)**, attach that build, update privacy labels for optional cloud sync, and submit.
 
-- Marketing version (`CFBundleShortVersionString`): **1.0.1** — what customers see
-- Build (`CFBundleVersion`): **9** — must always go up (never reuse 8)
-- What’s New: required from 1.0.1 onward
+- Marketing version (`CFBundleShortVersionString`): **1.1.0** — what customers see
+- Build (`CFBundleVersion`): **10** — must always go up
+- What’s New: required
 
 **Notes**
 
