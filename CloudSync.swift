@@ -369,8 +369,8 @@ enum CloudSyncQuery {
         if let since {
             items.append("updated_at=gte.\(encodeQueryValue(CloudSyncDates.format(since)))")
         }
-        if let afterID {
-            items.append("id=gt.\(encodeQueryValue(afterID))")
+        if let afterID, let cursor = idString(afterID) {
+            items.append("id=gt.\(encodeQueryValue(cursor))")
         }
         return "\(table)?\(items.joined(separator: "&"))"
     }
@@ -384,8 +384,8 @@ enum CloudSyncQuery {
         if let since {
             items.append("deleted_at=gte.\(encodeQueryValue(CloudSyncDates.format(since)))")
         }
-        if let afterID {
-            items.append("id=gt.\(encodeQueryValue(afterID))")
+        if let afterID, let cursor = idString(afterID) {
+            items.append("id=gt.\(encodeQueryValue(cursor))")
         }
         return "deletions?\(items.joined(separator: "&"))"
     }
