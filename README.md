@@ -28,6 +28,19 @@ A local-first iOS checkbook and bills app: recurring bills, multi-account ledger
 
 See [PRIVACY.md](PRIVACY.md). App Store listing copy is in [APP_STORE_LISTING.md](APP_STORE_LISTING.md).
 
+## App Store mockups
+
+`scripts/mockup_generator.py` puts a raw simulator screenshot in a drawn iPhone or iPad frame and exports a flat RGB PNG. It needs Python 3, Pillow, and numpy. Fonts are SF Pro when installed, otherwise Inter Bold and Inter Medium. Override them with `--font-bold` and `--font-medium`.
+
+```bash
+python3 scripts/mockup_generator.py --input AppStoreScreenshots/d8a013f --out AppStoreScreenshots/mockups --theme dark --mode headline --manifest scripts/mockup_manifest.json
+python3 scripts/mockup_generator.py --input AppStoreScreenshots/d8a013f/iphone18promax_bills.png --mode device
+python3 scripts/mockup_generator.py --input some_shot.png --device ipad --size ipad13-landscape --mode device
+python3 scripts/mockup_generator.py --input AppStoreScreenshots/d8a013f/iphone18promax_account.png --size social45 --mode headline
+```
+
+`--theme` is `dark`, `light`, or `plain` (`--color #081C40`). Device type and App Store size are detected from the screenshot unless `--device` or `--size` is set. Headline copy lives in `scripts/mockup_manifest.json`.
+
 ## Architecture
 
 - SwiftUI, iOS 17+, MVVM
