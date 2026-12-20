@@ -1,0 +1,79 @@
+{
+  "iphone18promax_bills.png": {
+    "headline": "See every bill",
+    "subheadline": "before the bank settles it",
+    "mode": "headline"
+  },
+  "iphone18promax_balance.png": {
+    "headline": "Grok-friendly",
+    "subheadline": "checkbook",
+    "mode": "headline",
+    "footer": "Grok is a trademark of xAI. Not affiliated with xAI."
+  },
+  "iphone18promax_calendar.png": {
+    "headline": "The whole month",
+    "subheadline": "bills and payday",
+    "mode": "headline"
+  },
+  "iphone18promax_activity.png": {
+    "headline": "Where the month",
+    "subheadline": "actually went",
+    "mode": "headline"
+  },
+  "iphone18promax_account.png": {
+    "headline": "Pending stays",
+    "subheadline": "separate from cleared",
+    "mode": "headline"
+  },
+  "ipadpro13_bills.png": {
+    "headline": "See every bill",
+    "subheadline": "before the bank settles it",
+    "mode": "headline"
+  },
+  "ipadpro13_balance.png": {
+    "headline": "Grok-friendly",
+    "subheadline": "checkbook",
+    "mode": "headline",
+    "footer": "Grok is a trademark of xAI. Not affiliated with xAI."
+  },
+  "ipadpro13_calendar.png": {
+    "headline": "The whole month",
+    "subheadline": "bills and payday",
+    "mode": "headline"
+  },
+  "ipadpro13_activity.png": {
+    "headline": "Where the month",
+    "subheadline": "actually went",
+    "mode": "headline"
+  },
+  "ipadpro13_account.png": {
+    "headline": "Pending stays",
+    "subheadline": "separate from cleared",
+    "mode": "headline"
+  },
+  "iphone18pro_bills.png": {
+    "headline": "See every bill",
+    "subheadline": "before the bank settles it",
+    "mode": "headline"
+  },
+  "iphone18pro_balance.png": {
+    "headline": "Know what you",
+    "subheadline": "can still spend",
+    "mode": "headline"
+  },
+  "iphone18pro_calendar.png": {
+    "headline": "The whole month",
+    "subheadline": "bills and payday",
+    "mode": "headline"
+  },
+  "iphone18pro_activity.png": {
+    "headline": "Where the month",
+    "subheadline": "actually went",
+    "mode": "headline"
+  },
+  "iphone18pro_account.png": {
+    "headline": "Pending stays",
+    "subheadline": "separate from cleared",
+    "mode": "headline"
+  }
+}
