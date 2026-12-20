@@ -95,13 +95,15 @@ Required sizes for this binary (iPhone + iPad):
 
 Apple scales the 6.9" set to smaller iPhones. Extra 6.1" / 6.7" sets are optional.
 
-Suggested frames:
+Upload the framed set in `AppStoreScreenshots/marketing/`:
 
-1. Bills tab with upcoming bills
-2. Balance tab with Total Balance + accounts
-3. Calendar month
-4. Activity (from the Period Activity chip)
-5. Account detail ledger
+1. `iphone69_01_bills.png` / `ipad13_01_bills.png` — upcoming bills
+2. `iphone69_02_balance.png` / `ipad13_02_balance.png` — Grok-friendly checkbook, with the xAI trademark line
+3. `iphone69_03_calendar.png` / `ipad13_03_calendar.png` — month view
+4. `iphone69_04_activity.png` / `ipad13_04_activity.png` — Activity
+5. `iphone69_05_account.png` / `ipad13_05_account.png` — Household Checking register
+
+Raw simulator captures stay in `AppStoreScreenshots/d8a013f/`. Rebuild frames with `python3 scripts/compose_store_frames.py`.
 
 ## Age / encryption
 
