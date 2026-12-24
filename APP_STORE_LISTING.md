@@ -2,7 +2,7 @@
 
 Use this in App Store Connect. Host `PRIVACY.md` publicly (this GitHub file is the in-app / Connect URL until you put it on a simple webpage).
 
-**Current binary:** 1.1.0 (10). Previous listing was 1.0.1 (9).
+**Current binary:** 1.1.1 (11). Previous listing was 1.1.0 (10).
 
 ## URLs
 
@@ -17,21 +17,26 @@ Use this in App Store Connect. Host `PRIVACY.md` publicly (this GitHub file is t
 - **Category:** Finance (already `public.app-category.finance`)
 - **Age rating:** 4+ (no user-generated public content, no gambling)
 
+## Promotional Text (170 character limit)
+
+The bills and checkbook ledger built to pair with Grok. Keep your accounts reconciled, track upcoming bills, and let Grok help manage your books.
+
 ## Description
 
-Bills & Balance is a checkbook that stays ahead of the bank. See what’s due, what has cleared, and what you can still spend after the bills that have not settled yet.
+Bills & Balance is a checkbook and bills ledger built to work directly with Grok — so you and your AI assistant can stay ahead of the bank together.
 
-Use it on its own, with no account. Or sign in, pair Grok, and ask it to manage the books with you: balances, upcoming bills, activity, and the gap between cleared money and what is still waiting to post.
+Most finance apps lock your data inside a closed screen. Bills & Balance gives you a clean, fast checkbook on iPhone and iPad that also pairs with Grok via a simple pairing code. Ask Grok what bills are coming up, what has cleared vs. what is still waiting to post, how much you can safely spend, or to help reconcile and keep your ledger up to date.
 
-• Recurring bills with reminders and auto-pay
-• Several accounts, with cleared and available balances
-• A calendar for bills and income
-• Activity by week, month, and year
-• Optional Face ID lock
-• Backup to Files or iCloud Drive when you export
-• Optional cloud sync, then a pairing code so Grok can work from the same books
+Use it completely offline with no account, or turn on optional cloud sync and pair Grok whenever you're ready.
 
-Your data stays on this iPhone or iPad until you sign in or export it.
+• Built for Grok: pair in seconds with a pairing code so Grok works from your live books
+• Stay ahead of settlement: see cleared balances, pending items, and real available money
+• Recurring bills with reminders and auto-pay tracking
+• Multiple accounts, transfers, and a bill/income calendar
+• Activity reports by week, month, and year (plus card reports and Schedule C totals)
+• Optional Face ID lock and local export to Files or iCloud Drive
+
+Your data stays on your iPhone or iPad until you choose to sign in or export it.
 
 Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI.
 
@@ -50,6 +55,10 @@ Activity reports use the system Week / Month / Year picker. Recent transfers sho
 ## What’s New (1.1.0)
 
 Connect Grok to the same books you keep on this device. After you sign in and upload, create a pairing code in Manage Accounts. Grok can then check balances, upcoming bills, and available money so you stay ahead of what the bank has not settled yet. Sample data now includes recent spending so Activity has something to show. Cloud sync, card reports, and Schedule C totals are included.
+
+## What’s New (1.1.1)
+
+Fixes a visual glitch on the Bills tab where the "All paid" badge could pulse underneath once every bill for the month was paid. Includes Grok pairing, cloud sync, card reports, and Schedule C totals.
 
 ## App Privacy nutrition labels
 
