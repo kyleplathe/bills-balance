@@ -37,7 +37,6 @@ struct BillListView: View {
     @State private var coinsDropped = false
     @State private var lastShakeTime: Date = Date.distantPast
     @State private var animationGeometrySize: CGSize = UIScreen.main.bounds.size
-    @State private var neonGlowIntensity: Double = 0.5
     @State private var lastProgressState: (paid: Int, total: Int) = (0, 0)
     @State private var isComplete: Bool = false
     @State private var completionPulseScale: Double = 1.0
@@ -482,49 +481,52 @@ struct BillListView: View {
                             .tint(isBitcoinMode ? .orange : .green)
                             .frame(width: 120)
                             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isBitcoinMode)
-                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.8), radius: isComplete ? max(4, completionGlowRadius * 0.28) : 4)
-                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.6), radius: isComplete ? max(8, completionGlowRadius * 0.5) : 8)
-                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.4), radius: isComplete ? max(12, completionGlowRadius * 0.72) : 12)
+                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.8), radius: monthPaidOff ? max(4, completionGlowRadius * 0.28) : 4)
+                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.6), radius: monthPaidOff ? max(8, completionGlowRadius * 0.5) : 8)
+                            .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.4), radius: monthPaidOff ? max(12, completionGlowRadius * 0.72) : 12)
                             .overlay {
-                                GeometryReader { geometry in
-                                    let progress = currentMonthBillCount > 0 ? CGFloat(currentMonthPaidCount) / CGFloat(currentMonthBillCount) : 0
-                                    ZStack(alignment: .leading) {
-                                        Capsule()
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: [
-                                                        (isBitcoinMode ? Color.orange : Color.green).opacity(0.3),
-                                                        (isBitcoinMode ? Color.orange : Color.green).opacity(0.1),
-                                                        (isBitcoinMode ? Color.orange : Color.green).opacity(0.3)
-                                                    ],
-                                                    startPoint: .leading,
-                                                    endPoint: .trailing
-                                                )
-                                            )
-                                            .frame(width: geometry.size.width * progress, height: geometry.size.height)
-                                            .blur(radius: 3)
-                                            .opacity(neonGlowIntensity)
-                                            .scaleEffect(x: isComplete ? min(completionPulseScale, 1.04) : 1.0, y: 1.0, anchor: .leading)
-
-                                        if isComplete && progress >= 1.0 {
+                                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { context in
+                                    GeometryReader { geometry in
+                                        let progress = currentMonthBillCount > 0 ? CGFloat(currentMonthPaidCount) / CGFloat(currentMonthBillCount) : 0
+                                        let glowOpacity = monthProgressGlowOpacity(at: context.date)
+                                        ZStack(alignment: .leading) {
                                             Capsule()
                                                 .fill(
                                                     LinearGradient(
                                                         colors: [
-                                                            Color.white.opacity(0),
-                                                            Color.white.opacity(0.7),
-                                                            Color.white.opacity(0)
+                                                            (isBitcoinMode ? Color.orange : Color.green).opacity(0.3),
+                                                            (isBitcoinMode ? Color.orange : Color.green).opacity(0.1),
+                                                            (isBitcoinMode ? Color.orange : Color.green).opacity(0.3)
                                                         ],
-                                                        startPoint: UnitPoint(x: completionShimmerOffset, y: 0),
-                                                        endPoint: UnitPoint(x: completionShimmerOffset + 0.28, y: 0)
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
                                                     )
                                                 )
-                                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                                .blur(radius: 0.8)
+                                                .frame(width: geometry.size.width * progress, height: geometry.size.height)
+                                                .blur(radius: 3)
+                                                .opacity(glowOpacity)
+                                                .scaleEffect(x: monthPaidOff ? min(completionPulseScale, 1.04) : 1.0, y: 1.0, anchor: .leading)
 
-                                            Capsule()
-                                                .fill(Color.white.opacity(completionFlashOpacity))
-                                                .blendMode(.plusLighter)
+                                            if monthPaidOff && progress >= 1.0 {
+                                                Capsule()
+                                                    .fill(
+                                                        LinearGradient(
+                                                            colors: [
+                                                                Color.white.opacity(0),
+                                                                Color.white.opacity(0.7),
+                                                                Color.white.opacity(0)
+                                                            ],
+                                                            startPoint: UnitPoint(x: completionShimmerOffset, y: 0),
+                                                            endPoint: UnitPoint(x: completionShimmerOffset + 0.28, y: 0)
+                                                        )
+                                                    )
+                                                    .frame(width: geometry.size.width, height: geometry.size.height)
+                                                    .blur(radius: 0.8)
+
+                                                Capsule()
+                                                    .fill(Color.white.opacity(completionFlashOpacity))
+                                                    .blendMode(.plusLighter)
+                                            }
                                         }
                                     }
                                 }
@@ -533,15 +535,10 @@ struct BillListView: View {
                             .scaleEffect(progressBarBounce)
                             .anchorPreference(key: PaidBarAnchorKey.self, value: .bounds) { $0 }
                             .onAppear {
-                                let nowComplete = currentMonthBillCount > 0 && currentMonthPaidCount == currentMonthBillCount
-                                self.isComplete = nowComplete
+                                self.isComplete = monthPaidOff
 
-                                if nowComplete {
+                                if monthPaidOff {
                                     startCompletionAnimation(celebrating: false)
-                                } else {
-                                    withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                                        neonGlowIntensity = 1.0
-                                    }
                                 }
 
                                 lastProgressState = (currentMonthPaidCount, currentMonthBillCount)
@@ -554,7 +551,7 @@ struct BillListView: View {
                             }
 
                         HStack(spacing: 4) {
-                            if isComplete {
+                            if monthPaidOff {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(isBitcoinMode ? Color.orange : Brand.mint)
@@ -568,7 +565,9 @@ struct BillListView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .animation(.spring(response: 0.4, dampingFraction: 0.68), value: isComplete)
+                        .transaction { transaction in
+                            transaction.animation = nil
+                        }
                     }
                 }
             }
@@ -866,6 +865,20 @@ struct BillListView: View {
     private var currentMonthBillCount: Int {
         currentMonthBills.count
     }
+
+    private var monthPaidOff: Bool {
+        currentMonthBillCount > 0 && currentMonthPaidCount == currentMonthBillCount
+    }
+
+    private func monthProgressGlowOpacity(at date: Date) -> Double {
+        let period = monthPaidOff ? 2.2 : 2.0
+        let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+        let wave = 0.5 - 0.5 * cos(phase * 2 * .pi)
+        if monthPaidOff {
+            return 0.55 + 0.63 * wave
+        }
+        return 0.5 + 0.5 * wave
+    }
     
     private var nextUpcomingBill: Bill? {
         let startOfToday = Calendar.current.startOfDay(for: Date())
@@ -1007,21 +1020,6 @@ struct BillListView: View {
                 completionGlowRadius = 8.0
                 progressBarBounce = 1.0
                 completionFlashOpacity = 0
-                
-                // Reset glow intensity smoothly
-                withAnimation(.easeOut(duration: 0.2)) {
-                    neonGlowIntensity = 0.5
-                }
-                
-                // Restart normal glow animation after a brief delay
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    // Only restart if still not complete (double-check)
-                    if !self.isComplete {
-                        withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                            self.neonGlowIntensity = 1.0
-                        }
-                    }
-                }
             } else {
                 // Already incomplete, just ensure state is correct
                 self.isComplete = false
@@ -1031,19 +1029,11 @@ struct BillListView: View {
             self.isComplete = true
         }
     }
-    
-    private func startSettledCompleteGlow() {
-        withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-            neonGlowIntensity = 1.18
-            completionGlowRadius = 14.0
-        }
-    }
 
     private func startCompletionAnimation(celebrating: Bool) {
         completionShimmerOffset = -1.0
 
         guard celebrating else {
-            startSettledCompleteGlow()
             withAnimation(.easeInOut(duration: 0.9)) {
                 completionShimmerOffset = 1.35
             }
@@ -1055,7 +1045,6 @@ struct BillListView: View {
         completionPulseScale = 1.0
 
         withAnimation(.spring(response: 0.34, dampingFraction: 0.46)) {
-            neonGlowIntensity = 1.7
             completionGlowRadius = 24.0
             completionPulseScale = 1.05
             progressBarBounce = 1.12
@@ -1086,7 +1075,9 @@ struct BillListView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) {
             guard self.isComplete else { return }
-            self.startSettledCompleteGlow()
+            withAnimation(.easeInOut(duration: 0.35)) {
+                self.completionGlowRadius = 8.0
+            }
         }
     }
 
