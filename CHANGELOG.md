@@ -8,6 +8,7 @@
 
 ## Unreleased
 
+- Bills monthly snapshot keeps the All paid badge still after every bill is paid.
 - Optional email sign-in, confirmed local upload, and bidirectional sync for accounts, bills, income, transactions, categories, and import batches. Stale writes refetch. Deletes travel as tombstones.
 - Ledger `kind` drives spending. A card purchase plus its checking payment counts once. Transfers count as zero. Refunds net.
 - Monthly activity shows each credit card’s spending, payments, and the gap between them.
