@@ -170,7 +170,14 @@ struct BalanceView: View {
             }
         }
         .onChange(of: reportsViewModel.ledgerScope) { _, _ in
+            currentAccountPage = 0
             reloadRecentTransactions()
+        }
+        .onChange(of: visibleAccounts.count) { _, _ in
+            clampAccountPage()
+        }
+        .onChange(of: inScopeCreditAccounts.count) { _, _ in
+            clampBalanceChipPage()
         }
         .onChange(of: showInactiveAccounts) { _, _ in
             reloadRecentTransactions()
@@ -296,11 +303,6 @@ struct BalanceView: View {
         .overlay(alignment: .bottom) {
             if !inScopeCreditAccounts.isEmpty {
                 balanceChipPageDots
-            }
-        }
-        .onChange(of: inScopeCreditAccounts.count) { _, count in
-            if count == 0 {
-                balanceChipPage = 0
             }
         }
     }
@@ -676,6 +678,26 @@ struct BalanceView: View {
         reportsViewModel.lastUsedWalletPeriod
     }
     
+    private var accountPagerTotalPages: Int {
+        let accountsPerPage = 4
+        guard !visibleAccounts.isEmpty else { return 0 }
+        return (visibleAccounts.count + accountsPerPage - 1) / accountsPerPage
+    }
+
+    private func clampAccountPage() {
+        let totalPages = accountPagerTotalPages
+        if currentAccountPage >= totalPages {
+            currentAccountPage = max(totalPages - 1, 0)
+        }
+    }
+
+    private func clampBalanceChipPage() {
+        let totalPages = inScopeCreditAccounts.isEmpty ? 1 : 2
+        if balanceChipPage >= totalPages {
+            balanceChipPage = max(totalPages - 1, 0)
+        }
+    }
+
     private func reloadRecentTransactions() {
         recentTransactionRows = accountViewModel.recentTransactions(
             limit: 5,
