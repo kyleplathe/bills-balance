@@ -8,6 +8,7 @@
 
 ## Unreleased
 
+- Balance splits cash flow from net worth. Current Balance stays spendable cash. Real estate and mortgages sit in Property & Loans. Net Worth is cash + investments + real estate − credit cards owed − mortgage owed.
 - Cloud Sync deletes the live row before writing a tombstone, detaches bills and paychecks from a deleted account, and keeps pulling after a failed deletion so one stuck delete cannot wedge Sync Now.
 - Cloud Sync sign-in on a blank second device pulls existing books instead of requiring a local upload first. Sync Now stays two-way even when local counts start at 0.
 - In-app Forgot password uses a 6-digit email code so recovery stays in the app.

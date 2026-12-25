@@ -15,7 +15,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 ## Balance summary
 
-- Two snapshot chip cards (22pt corners) in a 2-column row: **Total Balance** (left) and **Period Activity** (right, compact gradient bars). **Accounts** title sits under the Total Balance chip, then the account cards. The All / Personal / Business control is a native segmented picker under the account cards (still shown when that scope has no cards), then Recent. Activity chip opens Reports.
+- Two snapshot chip cards (22pt corners) in a 2-column row: **Current Balance** (left; swipe for Credit Cards when any exist, then Net Worth) and **Period Activity** (right, compact gradient bars). **Accounts** title sits under the Current Balance chip, then the cash account cards. Real estate and mortgages appear in a **Property & Loans** group under those cards, not mixed into the cash chips. The All / Personal / Business control is a native segmented picker under the account groups (still shown when that scope has no cards), then Recent. Activity chip opens Reports. Current Balance is cash flow and excludes credit, real estate, and mortgage. Net Worth is cash + investments + real estate − credit cards owed − mortgage owed, using the same Personal/Business scope and skipping hidden accounts.
 
 ## Activity Reports (pushed from Balance)
 

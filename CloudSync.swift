@@ -848,6 +848,11 @@ final class CloudSyncService: ObservableObject {
         CloudTable.bills.payload(bill, userId)
     }
 
+    /// Upsert body for one account. Type strings such as `real estate` and `mortgage` pass through unchanged.
+    func accountUpsertPayload(for account: Account, userId: String) -> [String: Any] {
+        CloudTable.accounts.payload(account, userId)
+    }
+
     /// Applies one remote row. Used by sync and by tests.
     func applyRemoteRow(_ row: [String: Any], entityName: String, context: NSManagedObjectContext) throws {
         guard let table = CloudTable.all.first(where: { $0.local == entityName }) else { return }
