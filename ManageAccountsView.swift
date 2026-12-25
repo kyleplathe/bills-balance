@@ -295,7 +295,7 @@ struct ManageAccountsView: View {
             return "wallet.pass"
         case "real estate", "property":
             return "house"
-        case "mortgage", "loan":
+        case "mortgage", "loan", "installment loan":
             return "building.2"
         default:
             return "building.columns"

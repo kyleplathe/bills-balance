@@ -69,10 +69,10 @@ enum AccountClassification {
         return value == "real estate" || value == "property"
     }
 
-    /// Mortgage or other long-term loan. Credit cards stay in their own bucket.
+    /// Mortgage, installment loan, or other long-term loan. Credit cards stay in their own bucket.
     static func isLongTermLiability(_ type: String?) -> Bool {
         let value = normalizedType(type)
-        return value == "mortgage" || value == "loan"
+        return value == "mortgage" || value == "loan" || value == "installment loan"
     }
 
     static func isInvestment(_ type: String?) -> Bool {
@@ -207,6 +207,22 @@ enum CreditCardTotals {
         max(.zero, -balance)
     }
 
+    /// True when a card can contribute to utilization. Missing, zero, and negative limits stay out.
+    static func hasPositiveCreditLimit(_ creditLimit: Decimal?) -> Bool {
+        (creditLimit ?? 0) > 0
+    }
+
+    /// Utilization uses only cards with a positive limit. Headline owed still sums every card separately.
+    static func utilizationTotals(
+        from cards: [(owed: Decimal, creditLimit: Decimal?)]
+    ) -> (owed: Decimal, combinedLimit: Decimal) {
+        cards.reduce(into: (owed: Decimal.zero, combinedLimit: Decimal.zero)) { totals, card in
+            guard hasPositiveCreditLimit(card.creditLimit), let limit = card.creditLimit else { return }
+            totals.owed += card.owed
+            totals.combinedLimit += limit
+        }
+    }
+
     static func utilizationPercent(owed: Decimal, combinedLimit: Decimal) -> Decimal? {
         guard combinedLimit > 0 else { return nil }
         var percent = (owed / combinedLimit) * 100
@@ -235,6 +251,6 @@ enum CreditCardTotals {
             let noun = cardCount == 1 ? "Card" : "Cards"
             return "\(cardCount) \(noun)"
         }
-        return "\(percentText(percent))% of \(limitText(combinedLimit))"
+        return "\(percentText(percent))% of \(limitText(combinedLimit)) limit"
     }
 }
