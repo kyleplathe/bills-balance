@@ -851,4 +851,239 @@ final class CloudSyncApplyTests: XCTestCase {
         XCTAssertTrue(restoredBills.isEmpty)
         XCTAssertTrue(restoredEntries.isEmpty)
     }
+
+    func testDeletingAnAccountQueuesCascadedLedgerTombstones() throws {
+        let viewModel = AccountViewModel(context: context)
+        let account = viewModel.addAccount(name: "Old Checking", type: "checking", startingBalance: 40)
+        let accountID = try XCTUnwrap(account.id)
+        let entry = viewModel.addManualEntry(
+            to: account,
+            title: "Coffee",
+            btcAmount: nil,
+            usdAmount: 4,
+            btcPriceAtTransaction: nil,
+            date: Date(),
+            notes: nil,
+            isReconciled: true
+        )
+        let entryID = try XCTUnwrap(entry.id)
+        defer {
+            CloudDeletionQueue.clear(accountID.uuidString)
+            CloudDeletionQueue.clear(entryID.uuidString)
+        }
+
+        viewModel.deleteAccount(account)
+
+        XCTAssertTrue(CloudDeletionQueue.contains(accountID))
+        XCTAssertTrue(CloudDeletionQueue.contains(entryID))
+        XCTAssertEqual(
+            CloudDeletionQueue.pending.first { $0["id"]?.lowercased() == entryID.uuidString.lowercased() }?["entity"],
+            "ledger_entry"
+        )
+        XCTAssertEqual(try context.count(for: NSFetchRequest<Account>(entityName: "Account")), 0)
+        XCTAssertEqual(try context.count(for: NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")), 0)
+    }
+}
+
+@MainActor
+final class CloudDeletionPushTests: XCTestCase {
+    func testSuccessfulDeleteRemovesTheLiveRowBeforePublishingTheTombstone() async {
+        let remote = FakeCloudDeletionRemote()
+        let id = UUID().uuidString
+        let outcome = await CloudDeletionPush.push(
+            pending: [row(entity: "ledger_entry", id: id)],
+            userId: "user-1",
+            remote: remote
+        )
+
+        XCTAssertEqual(outcome.clearedIDs, [id])
+        XCTAssertTrue(outcome.failures.isEmpty)
+        XCTAssertEqual(remote.calls, [
+            "deleteLiveRow:ledger_entry:\(id)",
+            "upsertTombstone:ledger_entry:\(id)"
+        ])
+        XCTAssertFalse(remote.calls.contains { $0.hasPrefix("revokeTombstone") })
+    }
+
+    func testFailedLiveDeleteDoesNotPublishATombstoneAndRevokesALeftoverOne() async {
+        let remote = FakeCloudDeletionRemote()
+        let id = UUID().uuidString
+        remote.failDeleteIDs.insert(id)
+
+        let outcome = await CloudDeletionPush.push(
+            pending: [row(entity: "account", id: id)],
+            userId: "user-1",
+            remote: remote
+        )
+
+        XCTAssertTrue(outcome.clearedIDs.isEmpty)
+        XCTAssertEqual(outcome.failures.count, 1)
+        XCTAssertTrue(outcome.failures[0].contains(id))
+        XCTAssertEqual(remote.calls, [
+            "deleteLedgerEntries:\(id)",
+            "detachAccountReferences:\(id)",
+            "deleteLiveRow:account:\(id)",
+            "revokeTombstone:account:\(id)"
+        ])
+        XCTAssertFalse(remote.publishedTombstones.contains(id))
+    }
+
+    func testRetryAfterAFailedDeleteStillDoesNotPublishUntilTheLiveRowIsGone() async {
+        let remote = FakeCloudDeletionRemote()
+        let id = UUID().uuidString
+        remote.failDeleteIDs.insert(id)
+        let pending = [row(entity: "bill", id: id)]
+
+        let first = await CloudDeletionPush.push(pending: pending, userId: "user-1", remote: remote)
+        XCTAssertTrue(first.clearedIDs.isEmpty)
+        XCTAssertFalse(remote.publishedTombstones.contains(id))
+
+        remote.failDeleteIDs.remove(id)
+        remote.calls.removeAll()
+        let second = await CloudDeletionPush.push(pending: pending, userId: "user-1", remote: remote)
+
+        XCTAssertEqual(second.clearedIDs, [id])
+        XCTAssertEqual(remote.calls, [
+            "detachBillReferences:\(id)",
+            "deleteLiveRow:bill:\(id)",
+            "upsertTombstone:bill:\(id)"
+        ])
+        XCTAssertTrue(remote.publishedTombstones.contains(id))
+    }
+
+    func testOneFailedDeletionDoesNotStopLaterDeletesOrBlockPull() async {
+        XCTAssertFalse(CloudDeletionPush.deletionFailureBlocksPull)
+
+        let remote = FakeCloudDeletionRemote()
+        let failed = UUID().uuidString
+        let kept = UUID().uuidString
+        remote.failDeleteIDs.insert(failed)
+
+        let outcome = await CloudDeletionPush.push(
+            pending: [
+                row(entity: "account", id: failed),
+                row(entity: "ledger_entry", id: kept)
+            ],
+            userId: "user-1",
+            remote: remote
+        )
+
+        XCTAssertEqual(outcome.clearedIDs, [kept])
+        XCTAssertEqual(outcome.failures.count, 1)
+        XCTAssertTrue(remote.publishedTombstones.contains(kept))
+        XCTAssertFalse(remote.publishedTombstones.contains(failed))
+        XCTAssertEqual(remote.calls.first, "deleteLiveRow:ledger_entry:\(kept)")
+    }
+
+    func testAccountDeleteDetachesChildrenBeforeRemovingTheAccount() async {
+        let remote = FakeCloudDeletionRemote()
+        let accountID = UUID().uuidString
+        let entryID = UUID().uuidString
+
+        let outcome = await CloudDeletionPush.push(
+            pending: [
+                row(entity: "account", id: accountID),
+                row(entity: "ledger_entry", id: entryID)
+            ],
+            userId: "user-1",
+            remote: remote
+        )
+
+        XCTAssertEqual(Set(outcome.clearedIDs), Set([accountID, entryID]))
+        XCTAssertEqual(remote.calls, [
+            "deleteLiveRow:ledger_entry:\(entryID)",
+            "upsertTombstone:ledger_entry:\(entryID)",
+            "deleteLedgerEntries:\(accountID)",
+            "detachAccountReferences:\(accountID)",
+            "deleteLiveRow:account:\(accountID)",
+            "upsertTombstone:account:\(accountID)"
+        ])
+    }
+
+    func testTombstonePublishFailureKeepsTheQueueEntryAfterTheLiveRowIsGone() async {
+        let remote = FakeCloudDeletionRemote()
+        let id = UUID().uuidString
+        remote.failTombstoneIDs.insert(id)
+
+        let outcome = await CloudDeletionPush.push(
+            pending: [row(entity: "paycheck", id: id)],
+            userId: "user-1",
+            remote: remote
+        )
+
+        XCTAssertTrue(outcome.clearedIDs.isEmpty)
+        XCTAssertEqual(outcome.failures.count, 1)
+        XCTAssertEqual(remote.calls, [
+            "deleteLiveRow:paycheck:\(id)",
+            "upsertTombstone:paycheck:\(id)"
+        ])
+        XCTAssertFalse(remote.calls.contains { $0.hasPrefix("revokeTombstone") })
+    }
+
+    func testDeletionPathsTargetTheLiveRowAndTheTombstoneSeparately() {
+        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        XCTAssertEqual(CloudDeletionPush.liveDeletePath(entity: "account", id: id), "accounts?id=eq.\(id)")
+        XCTAssertEqual(CloudDeletionPush.tombstoneUpsertPath(), "deletions?on_conflict=user_id,entity,id")
+        XCTAssertEqual(
+            CloudDeletionPush.tombstoneRevokePath(entity: "account", id: id),
+            "deletions?id=eq.\(id)&entity=eq.account"
+        )
+        XCTAssertEqual(
+            CloudDeletionPush.detachAccountPath(table: "bills", accountID: id),
+            "bills?account_id=eq.\(id)"
+        )
+        XCTAssertEqual(
+            CloudDeletionPush.ledgerEntriesForAccountPath(accountID: id),
+            "ledger_entries?account_id=eq.\(id)"
+        )
+        XCTAssertEqual(CloudDeletionPush.detachBillPath(billID: id), "ledger_entries?bill_id=eq.\(id)")
+    }
+
+    private func row(entity: String, id: String) -> [String: String] {
+        [
+            "entity": entity,
+            "id": id,
+            "deleted_at": "2026-12-25T16:32:47.000Z"
+        ]
+    }
+}
+
+@MainActor
+private final class FakeCloudDeletionRemote: CloudDeletionRemote {
+    var calls: [String] = []
+    var failDeleteIDs: Set<String> = []
+    var failTombstoneIDs: Set<String> = []
+    var publishedTombstones: Set<String> = []
+
+    func detachAccountReferences(accountID: String, updatedAt: String) async throws {
+        calls.append("detachAccountReferences:\(accountID)")
+    }
+
+    func deleteLedgerEntries(accountID: String) async throws {
+        calls.append("deleteLedgerEntries:\(accountID)")
+    }
+
+    func detachBillReferences(billID: String, updatedAt: String) async throws {
+        calls.append("detachBillReferences:\(billID)")
+    }
+
+    func deleteLiveRow(entity: String, id: String) async throws {
+        calls.append("deleteLiveRow:\(entity):\(id)")
+        if failDeleteIDs.contains(id) {
+            throw CloudSyncError.server("null value in column \"user_id\" of relation \"bills\" violates not-null constraint")
+        }
+    }
+
+    func upsertTombstone(entity: String, id: String, userId: String, deletedAt: String) async throws {
+        calls.append("upsertTombstone:\(entity):\(id)")
+        if failTombstoneIDs.contains(id) {
+            throw CloudSyncError.server("tombstone write failed")
+        }
+        publishedTombstones.insert(id)
+    }
+
+    func revokeTombstone(entity: String, id: String) async throws {
+        calls.append("revokeTombstone:\(entity):\(id)")
+        publishedTombstones.remove(id)
+    }
 }
