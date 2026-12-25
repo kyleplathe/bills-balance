@@ -54,6 +54,10 @@ struct BalanceView: View {
     }
     
     private var navigationContent: some View {
+        balanceLifecycle(balancePresentations(balanceScroll))
+    }
+
+    private var balanceScroll: some View {
         ScrollView {
             VStack(spacing: 16) {
                 if accountViewModel.accounts.isEmpty {
@@ -88,114 +92,122 @@ struct BalanceView: View {
                 menuButton
             }
         }
-        .sheet(isPresented: $showingManageAccounts) {
-            ManageAccountsView()
-                .environmentObject(accountViewModel)
-                .environmentObject(billViewModel)
-                .environmentObject(paycheckViewModel)
-                .environmentObject(appLockManager)
-                .environmentObject(categoryManager)
-                .environmentObject(cardManager)
-        }
-        .sheet(isPresented: $showingAddAccount) {
-            AccountEditorSheet(account: nil) { result in
-                accountViewModel.saveAccount(result, existing: nil)
+    }
+
+    private func balancePresentations<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(isPresented: $showingManageAccounts) {
+                ManageAccountsView()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(billViewModel)
+                    .environmentObject(paycheckViewModel)
+                    .environmentObject(appLockManager)
+                    .environmentObject(categoryManager)
+                    .environmentObject(cardManager)
             }
-            .environmentObject(bitcoinPriceService)
-        }
-        .sheet(isPresented: $showingTransfer) {
-            TransferPickerSheet()
-                .environmentObject(accountViewModel)
+            .sheet(isPresented: $showingAddAccount) {
+                AccountEditorSheet(account: nil) { result in
+                    accountViewModel.saveAccount(result, existing: nil)
+                }
                 .environmentObject(bitcoinPriceService)
-        }
-        .navigationDestination(isPresented: $showingReports) {
-            ReportsView()
-                .environmentObject(accountViewModel)
-                .environmentObject(bitcoinPriceService)
-                .environmentObject(reportsViewModel)
-                .environmentObject(categoryManager)
-                .environmentObject(billViewModel)
-        }
-        .navigationDestination(isPresented: $showingAccountDetail) {
-            if let account = selectedAccount {
-                AccountDetailView(account: account)
+            }
+            .sheet(isPresented: $showingTransfer) {
+                TransferPickerSheet()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(bitcoinPriceService)
+            }
+            .navigationDestination(isPresented: $showingReports) {
+                ReportsView()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(bitcoinPriceService)
+                    .environmentObject(reportsViewModel)
+                    .environmentObject(categoryManager)
+                    .environmentObject(billViewModel)
+            }
+            .navigationDestination(isPresented: $showingAccountDetail) {
+                if let account = selectedAccount {
+                    AccountDetailView(account: account)
+                        .environmentObject(accountViewModel)
+                        .environmentObject(bitcoinPriceService)
+                        .environmentObject(categoryManager)
+                        .environmentObject(billViewModel)
+                        .environmentObject(reportsViewModel)
+                }
+            }
+            .navigationDestination(isPresented: $showingCreditCardList) {
+                CreditCardsListView(accounts: inScopeCreditAccounts)
+            }
+            .sheet(item: Binding(
+                get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
+                set: { selectedRecentTransaction = $0?.entry }
+            )) { item in
+                TransactionEditorSheet(entry: item.entry)
                     .environmentObject(accountViewModel)
                     .environmentObject(bitcoinPriceService)
                     .environmentObject(categoryManager)
-                    .environmentObject(billViewModel)
-                    .environmentObject(reportsViewModel)
             }
-        }
-        .navigationDestination(isPresented: $showingCreditCardList) {
-            CreditCardsListView(accounts: inScopeCreditAccounts)
-        }
-        .sheet(item: Binding(
-            get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
-            set: { selectedRecentTransaction = $0?.entry }
-        )) { item in
-            TransactionEditorSheet(entry: item.entry)
-                .environmentObject(accountViewModel)
-                .environmentObject(bitcoinPriceService)
-                .environmentObject(categoryManager)
-        }
-        .onAppear {
-            accountViewModel.fetchAccounts()
-            reloadRecentTransactions()
-            #if DEBUG
-            if ScreenshotLaunch.scene == "account" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    if let account = visibleAccounts.first {
-                        selectedAccount = account
-                        showingAccountDetail = true
+    }
+
+    private func balanceLifecycle<Content: View>(_ content: Content) -> some View {
+        content
+            .onAppear {
+                accountViewModel.fetchAccounts()
+                reloadRecentTransactions()
+                #if DEBUG
+                if ScreenshotLaunch.scene == "account" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        if let account = visibleAccounts.first {
+                            selectedAccount = account
+                            showingAccountDetail = true
+                        }
+                    }
+                }
+                #endif
+            }
+            .task {
+                if reportsViewModel.hasActiveBitcoinDigitalWallet {
+                    await reportsViewModel.loadUsdBtcReport()
+                }
+            }
+            .onChange(of: showingAddAccount) { _, isPresented in
+                // Refresh accounts when the add account sheet is dismissed
+                if !isPresented {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        accountViewModel.fetchAccounts()
                     }
                 }
             }
-            #endif
-        }
-        .task {
-            if reportsViewModel.hasActiveBitcoinDigitalWallet {
-                await reportsViewModel.loadUsdBtcReport()
-            }
-        }
-        .onChange(of: showingAddAccount) { _, isPresented in
-            // Refresh accounts when the add account sheet is dismissed
-            if !isPresented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    accountViewModel.fetchAccounts()
+            .onChange(of: showingManageAccounts) { _, isPresented in
+                // Refresh accounts when the manage accounts sheet is dismissed
+                if !isPresented {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        accountViewModel.fetchAccounts()
+                    }
                 }
             }
-        }
-        .onChange(of: showingManageAccounts) { _, isPresented in
-            // Refresh accounts when the manage accounts sheet is dismissed
-            if !isPresented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    accountViewModel.fetchAccounts()
-                }
+            .onChange(of: reportsViewModel.ledgerScope) { _, _ in
+                currentAccountPage = 0
+                propertyAccountPage = 0
+                reloadRecentTransactions()
             }
-        }
-        .onChange(of: reportsViewModel.ledgerScope) { _, _ in
-            currentAccountPage = 0
-            propertyAccountPage = 0
-            reloadRecentTransactions()
-        }
-        .onChange(of: cashChipAccounts.count) { _, _ in
-            clampAccountPage()
-        }
-        .onChange(of: propertyAndLoanAccounts.count) { _, _ in
-            clampPropertyPage()
-        }
-        .onChange(of: inScopeCreditAccounts.count) { _, _ in
-            clampBalanceChipPage()
-        }
-        .onChange(of: showInactiveAccounts) { _, _ in
-            reloadRecentTransactions()
-        }
-        .onChange(of: accountViewModel.ledgerRevision) { _, _ in
-            reloadRecentTransactions()
-        }
-        .onChange(of: accountViewModel.accounts.count) { _, _ in
-            reloadRecentTransactions()
-        }
+            .onChange(of: cashChipAccounts.count) { _, _ in
+                clampAccountPage()
+            }
+            .onChange(of: propertyAndLoanAccounts.count) { _, _ in
+                clampPropertyPage()
+            }
+            .onChange(of: inScopeCreditAccounts.count) { _, _ in
+                clampBalanceChipPage()
+            }
+            .onChange(of: showInactiveAccounts) { _, _ in
+                reloadRecentTransactions()
+            }
+            .onChange(of: accountViewModel.ledgerRevision) { _, _ in
+                reloadRecentTransactions()
+            }
+            .onChange(of: accountViewModel.accounts.count) { _, _ in
+                reloadRecentTransactions()
+            }
     }
     
     // MARK: - Toolbar Buttons
