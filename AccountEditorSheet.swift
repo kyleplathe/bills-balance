@@ -32,7 +32,7 @@ struct AccountEditorSheet: View {
     @State private var balanceInputFormat: String = "sats"
     @FocusState private var isBalanceFocused: Bool
 
-    let accountTypes = ["checking", "savings", "credit", "cash", "investment", "digital wallet", "real estate", "mortgage"]
+    let accountTypes = ["checking", "savings", "credit", "cash", "investment", "digital wallet", "real estate", "mortgage", "installment loan"]
     let currencies = ["USD", "BTC"]
     let btcDisplayFormats = ["sats", "bitcoin"]
 
@@ -96,7 +96,7 @@ struct AccountEditorSheet: View {
 
         if let account {
             _name = State(initialValue: account.name ?? "")
-            _type = State(initialValue: account.type ?? "cash")
+            _type = State(initialValue: Self.editorAccountType(account.type ?? "cash"))
             _isHidden = State(initialValue: account.isHiddenFlag)
             _currency = State(initialValue: account.currencyCode)
             _btcDisplayFormat = State(initialValue: account.btcDisplayFormat ?? "sats")
@@ -312,8 +312,16 @@ struct AccountEditorSheet: View {
         case "digital wallet": return "Digital Wallet"
         case "real estate": return "Real Estate"
         case "mortgage": return "Mortgage"
+        case "installment loan", "loan": return "Installment Loan"
         default: return type.capitalized
         }
+    }
+
+    /// Keep the type picker on a known tag. Legacy `loan` accounts open as installment loans.
+    private static func editorAccountType(_ type: String) -> String {
+        let value = type.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value == "loan" { return "installment loan" }
+        return type
     }
 
     private func convertStartingBalanceToNewFormat(from oldFormat: String, to newFormat: String) {

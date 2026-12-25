@@ -737,15 +737,25 @@ struct BalanceView: View {
         }
     }
 
+    /// Utilization ignores in-scope cards whose credit limit is missing, zero, or negative.
+    private var creditUtilizationTotals: (owed: Decimal, combinedLimit: Decimal) {
+        CreditCardTotals.utilizationTotals(
+            from: inScopeCreditAccounts.map { account in
+                (
+                    owed: CreditCardTotals.owed(balance: usdLedgerBalance(for: account)),
+                    creditLimit: account.creditLimitDecimal
+                )
+            }
+        )
+    }
+
     private var combinedCreditLimit: Decimal {
-        inScopeCreditAccounts.reduce(Decimal.zero) { partial, account in
-            partial + (account.creditLimitDecimal ?? 0)
-        }
+        creditUtilizationTotals.combinedLimit
     }
 
     private var creditCardsSubtitle: String {
         CreditCardTotals.subtitle(
-            owed: creditOwedTotal,
+            owed: creditUtilizationTotals.owed,
             combinedLimit: combinedCreditLimit,
             cardCount: inScopeCreditAccounts.count
         )
@@ -797,7 +807,7 @@ struct BalanceView: View {
         }
         let amount = creditOwedTotal.formatted(.currency(code: "USD"))
         if combinedCreditLimit > 0 {
-            return "Credit cards, \(amount) owed, \(creditCardsSubtitle) limit"
+            return "Credit cards, \(amount) owed, \(creditCardsSubtitle)"
         }
         let count = inScopeCreditAccounts.count
         let noun = count == 1 ? "card" : "cards"

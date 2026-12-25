@@ -311,19 +311,35 @@ final class BalanceMathTests: XCTestCase {
         XCTAssertTrue(AccountClassification.isLongTermAsset("Property"))
         XCTAssertTrue(AccountClassification.isLongTermLiability("mortgage"))
         XCTAssertTrue(AccountClassification.isLongTermLiability("Loan"))
+        XCTAssertTrue(AccountClassification.isLongTermLiability("Installment Loan"))
         XCTAssertFalse(AccountClassification.isLongTermLiability("credit"))
         XCTAssertTrue(AccountClassification.countsTowardCashFlow("checking"))
         XCTAssertTrue(AccountClassification.countsTowardCashFlow("investment"))
         XCTAssertFalse(AccountClassification.countsTowardCashFlow("credit"))
         XCTAssertFalse(AccountClassification.countsTowardCashFlow("real estate"))
         XCTAssertFalse(AccountClassification.countsTowardCashFlow("mortgage"))
+        XCTAssertFalse(AccountClassification.countsTowardCashFlow("installment loan"))
+        XCTAssertFalse(ActivityLedgerRules.isCreditAccount("installment loan"))
     }
 
     func testCSVAccountTypeAliasesForPropertyAndLoans() {
         XCTAssertEqual(CSVSupport.normalizeAccountType("property"), "real estate")
         XCTAssertEqual(CSVSupport.normalizeAccountType("Real Estate"), "real estate")
         XCTAssertEqual(CSVSupport.normalizeAccountType("mortgage"), "mortgage")
-        XCTAssertEqual(CSVSupport.normalizeAccountType("loan"), "mortgage")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("loan"), "installment loan")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("Installment Loan"), "installment loan")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("loans"), "installment loan")
+    }
+
+    func testNetWorthIncludesInstallmentLoans() {
+        let worth = BalanceMath.netWorth(accounts: [
+            .init(type: "checking", balance: 2_000, isHidden: false),
+            .init(type: "credit", balance: -400, isHidden: false),
+            .init(type: "installment loan", balance: -1_200, isHidden: false),
+            .init(type: "loan", balance: 300, isHidden: false)
+        ])
+        // 2000 - 400 - 1200 - 300
+        XCTAssertEqual(worth, Decimal(100))
     }
 }
 
@@ -2346,13 +2362,67 @@ final class AccountTransferTests: XCTestCase {
         )
         let percent = try XCTUnwrap(CreditCardTotals.utilizationPercent(owed: owed, combinedLimit: 3600))
         let subtitle = CreditCardTotals.subtitle(owed: owed, combinedLimit: 3600, cardCount: 1)
-        XCTAssertEqual(subtitle, "\(CreditCardTotals.percentText(percent))% of \(CreditCardTotals.limitText(3600))")
+        XCTAssertEqual(subtitle, "\(CreditCardTotals.percentText(percent))% of \(CreditCardTotals.limitText(3600)) limit")
         XCTAssertFalse(subtitle.contains(".00"))
         if Locale.current.identifier.hasPrefix("en") {
-            XCTAssertEqual(subtitle, "89.7% of $3,600")
+            XCTAssertEqual(subtitle, "89.7% of $3,600 limit")
         }
         XCTAssertEqual(CreditCardTotals.subtitle(owed: 100, combinedLimit: 0, cardCount: 2), "2 Cards")
         XCTAssertEqual(CreditCardTotals.subtitle(owed: 0, combinedLimit: 0, cardCount: 1), "1 Card")
+    }
+
+    func testCreditUtilizationIgnoresAccountsWithoutAPositiveLimit() throws {
+        let posix = Locale(identifier: "en_US_POSIX")
+        let cardOwed = Decimal(string: "3227.83", locale: posix)!
+        let affirmOwed = Decimal(string: "1800.00", locale: posix)!
+        let cherryOwed = Decimal(string: "950.50", locale: posix)!
+        let zeroLimitOwed = Decimal(string: "125.00", locale: posix)!
+
+        let card = makeAccount(name: "Chase", type: "credit", starting: -cardOwed)
+        card.creditLimitDecimal = 3600
+        let affirm = makeAccount(name: "Affirm", type: "credit", starting: -affirmOwed)
+        affirm.creditLimitDecimal = nil
+        let cherry = makeAccount(name: "Cherry", type: "credit", starting: -cherryOwed)
+        cherry.creditLimitDecimal = 0
+        let storeCard = makeAccount(name: "Store Card", type: "credit", starting: -zeroLimitOwed)
+        storeCard.creditLimitDecimal = -10
+        try persistence.container.viewContext.save()
+        viewModel.fetchAccounts()
+
+        let headlineOwed = [card, affirm, cherry, storeCard].reduce(Decimal.zero) { partial, account in
+            partial + CreditCardTotals.owed(balance: viewModel.totalBalance(for: account))
+        }
+        XCTAssertEqual(headlineOwed, cardOwed + affirmOwed + cherryOwed + zeroLimitOwed)
+
+        let totals = CreditCardTotals.utilizationTotals(from: [
+            (owed: CreditCardTotals.owed(balance: viewModel.totalBalance(for: card)), creditLimit: card.creditLimitDecimal),
+            (owed: CreditCardTotals.owed(balance: viewModel.totalBalance(for: affirm)), creditLimit: affirm.creditLimitDecimal),
+            (owed: CreditCardTotals.owed(balance: viewModel.totalBalance(for: cherry)), creditLimit: cherry.creditLimitDecimal),
+            (owed: CreditCardTotals.owed(balance: viewModel.totalBalance(for: storeCard)), creditLimit: storeCard.creditLimitDecimal)
+        ])
+
+        XCTAssertEqual(totals.owed, cardOwed)
+        XCTAssertEqual(totals.combinedLimit, Decimal(3600))
+        XCTAssertEqual(
+            CreditCardTotals.utilizationPercent(owed: totals.owed, combinedLimit: totals.combinedLimit),
+            Decimal(string: "89.7", locale: posix)
+        )
+        XCTAssertLessThan(
+            try XCTUnwrap(CreditCardTotals.utilizationPercent(owed: totals.owed, combinedLimit: totals.combinedLimit)),
+            Decimal(100)
+        )
+
+        let inflated = CreditCardTotals.utilizationPercent(owed: headlineOwed, combinedLimit: totals.combinedLimit)
+        XCTAssertGreaterThan(try XCTUnwrap(inflated), Decimal(100))
+
+        let noLimitTotals = CreditCardTotals.utilizationTotals(from: [
+            (owed: affirmOwed, creditLimit: nil),
+            (owed: cherryOwed, creditLimit: 0)
+        ])
+        XCTAssertEqual(noLimitTotals.owed, 0)
+        XCTAssertEqual(noLimitTotals.combinedLimit, 0)
+        XCTAssertNil(CreditCardTotals.utilizationPercent(owed: noLimitTotals.owed, combinedLimit: noLimitTotals.combinedLimit))
+        XCTAssertEqual(CreditCardTotals.subtitle(owed: noLimitTotals.owed, combinedLimit: noLimitTotals.combinedLimit, cardCount: 2), "2 Cards")
     }
 
     func testCreditCardPaymentTitles() throws {
