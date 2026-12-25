@@ -729,7 +729,7 @@ final class CloudSyncService: ObservableObject {
             recoveryVerifiedEmail = response.session?.user.email ?? response.user.email ?? trimmed
         }
         try await client.auth.update(user: UserAttributes(password: newPassword))
-        email = recoveryVerifiedEmail ?? trimmed
+        self.email = recoveryVerifiedEmail ?? trimmed
         recoveryVerifiedEmail = nil
         status = "Password updated"
         lastError = nil
