@@ -378,7 +378,7 @@ class AccountViewModel: ObservableObject {
     func totalClearedBalance(bitcoinPriceService: BitcoinPriceService? = nil) -> Decimal {
         let priceService = bitcoinPriceService ?? BitcoinPriceService.shared
         let amounts = accounts
-            .filter { !ActivityLedgerRules.isCreditAccount($0.type) }
+            .filter { AccountClassification.countsTowardCashFlow($0.type) }
             .map { account -> (amount: Decimal, isHidden: Bool) in
                 let balance = clearedBalance(for: account)
                 let usd = account.currencyCode == "BTC"
@@ -392,7 +392,7 @@ class AccountViewModel: ObservableObject {
     func totalAvailableBalance(bitcoinPriceService: BitcoinPriceService? = nil) -> Decimal {
         let priceService = bitcoinPriceService ?? BitcoinPriceService.shared
         let amounts = accounts
-            .filter { !ActivityLedgerRules.isCreditAccount($0.type) }
+            .filter { AccountClassification.countsTowardCashFlow($0.type) }
             .map { account -> (amount: Decimal, isHidden: Bool) in
                 let balance = totalBalance(for: account)
                 let usd = account.currencyCode == "BTC"

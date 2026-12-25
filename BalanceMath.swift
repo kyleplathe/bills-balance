@@ -29,10 +29,65 @@ enum BalanceMath {
         return day >= windowStart && day < windowEnd
     }
 
-    /// Headline net worth: hidden accounts never contribute, even when shown in the list.
+    /// Headline cash total: hidden accounts never contribute, even when shown in the list.
     static func totalVisible(amounts: [(amount: Decimal, isHidden: Bool)]) -> Decimal {
         amounts.reduce(.zero) { partial, item in
             item.isHidden ? partial : partial + item.amount
         }
+    }
+
+    /// Amount owed on a liability. Credit-style books store owed as a negative balance.
+    /// A positive stored balance is also treated as owed so a loan entered as 250000 still reduces net worth.
+    static func liabilityOwed(balance: Decimal) -> Decimal {
+        balance < 0 ? -balance : balance
+    }
+
+    /// Net worth = cash + investments + real estate − credit cards owed − mortgage owed.
+    /// Pass owed amounts as positive numbers.
+    static func netWorth(
+        cash: Decimal,
+        investments: Decimal,
+        realEstate: Decimal,
+        creditCardsOwed: Decimal,
+        mortgageBalance: Decimal
+    ) -> Decimal {
+        cash + investments + realEstate - creditCardsOwed - mortgageBalance
+    }
+
+    struct NetWorthAccount: Equatable {
+        var type: String?
+        var balance: Decimal
+        var isHidden: Bool
+    }
+
+    /// Classifies visible accounts into the net-worth buckets. Hidden rows never contribute.
+    static func netWorth(accounts: [NetWorthAccount]) -> Decimal {
+        var cash: Decimal = 0
+        var investments: Decimal = 0
+        var realEstate: Decimal = 0
+        var creditCardsOwed: Decimal = 0
+        var mortgageBalance: Decimal = 0
+
+        for account in accounts where !account.isHidden {
+            if ActivityLedgerRules.isCreditAccount(account.type) {
+                creditCardsOwed += CreditCardTotals.owed(balance: account.balance)
+            } else if AccountClassification.isLongTermLiability(account.type) {
+                mortgageBalance += liabilityOwed(balance: account.balance)
+            } else if AccountClassification.isLongTermAsset(account.type) {
+                realEstate += account.balance
+            } else if AccountClassification.isInvestment(account.type) {
+                investments += account.balance
+            } else {
+                cash += account.balance
+            }
+        }
+
+        return netWorth(
+            cash: cash,
+            investments: investments,
+            realEstate: realEstate,
+            creditCardsOwed: creditCardsOwed,
+            mortgageBalance: mortgageBalance
+        )
     }
 }

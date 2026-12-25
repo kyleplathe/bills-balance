@@ -293,6 +293,10 @@ struct ManageAccountsView: View {
             return "chart.line.uptrend.xyaxis"
         case "digital wallet":
             return "wallet.pass"
+        case "real estate", "property":
+            return "house"
+        case "mortgage", "loan":
+            return "building.2"
         default:
             return "building.columns"
         }

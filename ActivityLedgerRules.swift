@@ -57,6 +57,36 @@ enum LedgerTransfer {
     }
 }
 
+/// Account-type buckets for cash flow versus net worth.
+enum AccountClassification {
+    static func normalizedType(_ type: String?) -> String {
+        (type ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Property held as a long-term asset, not spendable cash.
+    static func isLongTermAsset(_ type: String?) -> Bool {
+        let value = normalizedType(type)
+        return value == "real estate" || value == "property"
+    }
+
+    /// Mortgage or other long-term loan. Credit cards stay in their own bucket.
+    static func isLongTermLiability(_ type: String?) -> Bool {
+        let value = normalizedType(type)
+        return value == "mortgage" || value == "loan"
+    }
+
+    static func isInvestment(_ type: String?) -> Bool {
+        normalizedType(type) == "investment"
+    }
+
+    /// Checking, savings, cash, wallets, and investments. Credit, property, and loans stay out.
+    static func countsTowardCashFlow(_ type: String?) -> Bool {
+        !ActivityLedgerRules.isCreditAccount(type)
+            && !isLongTermAsset(type)
+            && !isLongTermLiability(type)
+    }
+}
+
 /// How Activity totals treat checking vs credit-card ledger rows so importing both does not double-count.
 enum ActivityLedgerRules {
     static func isCreditAccount(_ type: String?) -> Bool {

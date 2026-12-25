@@ -227,6 +227,10 @@ enum CSVSupport {
             return "investment"
         case "digital wallet", "wallet", "crypto", "bitcoin":
             return "digital wallet"
+        case "real estate", "realestate", "property":
+            return "real estate"
+        case "mortgage", "loan", "loans":
+            return "mortgage"
         default:
             return cleaned.isEmpty ? "checking" : cleaned
         }

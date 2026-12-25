@@ -32,7 +32,7 @@ struct AccountEditorSheet: View {
     @State private var balanceInputFormat: String = "sats"
     @FocusState private var isBalanceFocused: Bool
 
-    let accountTypes = ["checking", "savings", "credit", "cash", "investment", "digital wallet"]
+    let accountTypes = ["checking", "savings", "credit", "cash", "investment", "digital wallet", "real estate", "mortgage"]
     let currencies = ["USD", "BTC"]
     let btcDisplayFormats = ["sats", "bitcoin"]
 
@@ -257,6 +257,10 @@ struct AccountEditorSheet: View {
                 } footer: {
                     if let balanceFooter {
                         Text(balanceFooter)
+                    } else if type.lowercased() == "credit" || AccountClassification.isLongTermLiability(type) {
+                        Text("Enter the amount owed as a negative balance, matching credit cards.")
+                    } else if AccountClassification.isLongTermAsset(type) {
+                        Text("Enter the property value. Real estate stays out of Current Balance and counts toward Net Worth.")
                     }
                 }
 
@@ -306,6 +310,8 @@ struct AccountEditorSheet: View {
         case "cash": return "Cash"
         case "investment": return "Investment"
         case "digital wallet": return "Digital Wallet"
+        case "real estate": return "Real Estate"
+        case "mortgage": return "Mortgage"
         default: return type.capitalized
         }
     }

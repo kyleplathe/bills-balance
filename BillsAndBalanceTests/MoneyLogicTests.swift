@@ -276,6 +276,55 @@ final class BalanceMathTests: XCTestCase {
         ])
         XCTAssertEqual(total, Decimal(1_250))
     }
+
+    func testNetWorthAddsAssetsAndSubtractsLiabilities() {
+        let worth = BalanceMath.netWorth(
+            cash: 10_000,
+            investments: 5_000,
+            realEstate: 350_000,
+            creditCardsOwed: 2_000,
+            mortgageBalance: 200_000
+        )
+        XCTAssertEqual(worth, Decimal(163_000))
+    }
+
+    func testNetWorthFromAccountsSkipsHiddenAndUsesOwedAmounts() {
+        let worth = BalanceMath.netWorth(accounts: [
+            .init(type: "checking", balance: 1_000, isHidden: false),
+            .init(type: "investment", balance: 4_000, isHidden: false),
+            .init(type: "real estate", balance: 300_000, isHidden: false),
+            .init(type: "credit", balance: -1_500, isHidden: false),
+            .init(type: "mortgage", balance: -180_000, isHidden: false),
+            .init(type: "loan", balance: 20_000, isHidden: false),
+            .init(type: "savings", balance: 9_000, isHidden: true),
+            .init(type: "real estate", balance: 50_000, isHidden: true)
+        ])
+        // 1000 + 4000 + 300000 - 1500 - 180000 - 20000
+        XCTAssertEqual(worth, Decimal(103_500))
+        XCTAssertEqual(BalanceMath.liabilityOwed(balance: -250), Decimal(250))
+        XCTAssertEqual(BalanceMath.liabilityOwed(balance: 250), Decimal(250))
+        XCTAssertEqual(CreditCardTotals.owed(balance: 25), 0)
+    }
+
+    func testAccountClassificationBuckets() {
+        XCTAssertTrue(AccountClassification.isLongTermAsset("real estate"))
+        XCTAssertTrue(AccountClassification.isLongTermAsset("Property"))
+        XCTAssertTrue(AccountClassification.isLongTermLiability("mortgage"))
+        XCTAssertTrue(AccountClassification.isLongTermLiability("Loan"))
+        XCTAssertFalse(AccountClassification.isLongTermLiability("credit"))
+        XCTAssertTrue(AccountClassification.countsTowardCashFlow("checking"))
+        XCTAssertTrue(AccountClassification.countsTowardCashFlow("investment"))
+        XCTAssertFalse(AccountClassification.countsTowardCashFlow("credit"))
+        XCTAssertFalse(AccountClassification.countsTowardCashFlow("real estate"))
+        XCTAssertFalse(AccountClassification.countsTowardCashFlow("mortgage"))
+    }
+
+    func testCSVAccountTypeAliasesForPropertyAndLoans() {
+        XCTAssertEqual(CSVSupport.normalizeAccountType("property"), "real estate")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("Real Estate"), "real estate")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("mortgage"), "mortgage")
+        XCTAssertEqual(CSVSupport.normalizeAccountType("loan"), "mortgage")
+    }
 }
 
 final class RelativeDateFormatterTests: XCTestCase {
@@ -2282,6 +2331,13 @@ final class AccountTransferTests: XCTestCase {
         XCTAssertEqual(viewModel.totalBalance(for: card), -owed)
         XCTAssertEqual(viewModel.totalAvailableBalance(), 1250)
         XCTAssertEqual(viewModel.totalClearedBalance(), 1250)
+
+        _ = makeAccount(name: "Home", type: "real estate", starting: 400_000)
+        _ = makeAccount(name: "Home Loan", type: "mortgage", starting: -250_000)
+        _ = makeAccount(name: "Brokerage", type: "investment", starting: 8_000)
+        viewModel.fetchAccounts()
+        XCTAssertEqual(viewModel.totalAvailableBalance(), 9_250)
+        XCTAssertEqual(viewModel.totalClearedBalance(), 9_250)
         XCTAssertEqual(CreditCardTotals.owed(balance: viewModel.totalBalance(for: card)), owed)
         XCTAssertEqual(CreditCardTotals.owed(balance: 25), 0)
         XCTAssertEqual(

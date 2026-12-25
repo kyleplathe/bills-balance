@@ -40,6 +40,7 @@ struct BalanceView: View {
     @AppStorage("hideBalances") private var hideBalances = false
     @State private var showingTransfer = false
     @State private var currentAccountPage = 0
+    @State private var propertyAccountPage = 0
     @State private var balanceChipPage = 0
     @State private var showingCreditCardList = false
     @State private var activityChartAppeared = false
@@ -53,6 +54,10 @@ struct BalanceView: View {
     }
     
     private var navigationContent: some View {
+        balanceLifecycle(balancePresentations(balanceScroll))
+    }
+
+    private var balanceScroll: some View {
         ScrollView {
             VStack(spacing: 16) {
                 if accountViewModel.accounts.isEmpty {
@@ -60,8 +65,11 @@ struct BalanceView: View {
                 } else {
                     VStack(spacing: 8) {
                         summaryGrid
-                        if !visibleAccounts.isEmpty {
+                        if !cashChipAccounts.isEmpty {
                             accountsSection
+                        }
+                        if !propertyAndLoanAccounts.isEmpty {
+                            propertyAndLoansSection
                         }
                         LedgerScopeChip(scope: scopeBinding)
                     }
@@ -84,110 +92,122 @@ struct BalanceView: View {
                 menuButton
             }
         }
-        .sheet(isPresented: $showingManageAccounts) {
-            ManageAccountsView()
-                .environmentObject(accountViewModel)
-                .environmentObject(billViewModel)
-                .environmentObject(paycheckViewModel)
-                .environmentObject(appLockManager)
-                .environmentObject(categoryManager)
-                .environmentObject(cardManager)
-        }
-        .sheet(isPresented: $showingAddAccount) {
-            AccountEditorSheet(account: nil) { result in
-                accountViewModel.saveAccount(result, existing: nil)
+    }
+
+    private func balancePresentations<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(isPresented: $showingManageAccounts) {
+                ManageAccountsView()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(billViewModel)
+                    .environmentObject(paycheckViewModel)
+                    .environmentObject(appLockManager)
+                    .environmentObject(categoryManager)
+                    .environmentObject(cardManager)
             }
-            .environmentObject(bitcoinPriceService)
-        }
-        .sheet(isPresented: $showingTransfer) {
-            TransferPickerSheet()
-                .environmentObject(accountViewModel)
+            .sheet(isPresented: $showingAddAccount) {
+                AccountEditorSheet(account: nil) { result in
+                    accountViewModel.saveAccount(result, existing: nil)
+                }
                 .environmentObject(bitcoinPriceService)
-        }
-        .navigationDestination(isPresented: $showingReports) {
-            ReportsView()
-                .environmentObject(accountViewModel)
-                .environmentObject(bitcoinPriceService)
-                .environmentObject(reportsViewModel)
-                .environmentObject(categoryManager)
-                .environmentObject(billViewModel)
-        }
-        .navigationDestination(isPresented: $showingAccountDetail) {
-            if let account = selectedAccount {
-                AccountDetailView(account: account)
+            }
+            .sheet(isPresented: $showingTransfer) {
+                TransferPickerSheet()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(bitcoinPriceService)
+            }
+            .navigationDestination(isPresented: $showingReports) {
+                ReportsView()
+                    .environmentObject(accountViewModel)
+                    .environmentObject(bitcoinPriceService)
+                    .environmentObject(reportsViewModel)
+                    .environmentObject(categoryManager)
+                    .environmentObject(billViewModel)
+            }
+            .navigationDestination(isPresented: $showingAccountDetail) {
+                if let account = selectedAccount {
+                    AccountDetailView(account: account)
+                        .environmentObject(accountViewModel)
+                        .environmentObject(bitcoinPriceService)
+                        .environmentObject(categoryManager)
+                        .environmentObject(billViewModel)
+                        .environmentObject(reportsViewModel)
+                }
+            }
+            .navigationDestination(isPresented: $showingCreditCardList) {
+                CreditCardsListView(accounts: inScopeCreditAccounts)
+            }
+            .sheet(item: Binding(
+                get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
+                set: { selectedRecentTransaction = $0?.entry }
+            )) { item in
+                TransactionEditorSheet(entry: item.entry)
                     .environmentObject(accountViewModel)
                     .environmentObject(bitcoinPriceService)
                     .environmentObject(categoryManager)
-                    .environmentObject(billViewModel)
-                    .environmentObject(reportsViewModel)
             }
-        }
-        .navigationDestination(isPresented: $showingCreditCardList) {
-            CreditCardsListView(accounts: inScopeCreditAccounts)
-        }
-        .sheet(item: Binding(
-            get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
-            set: { selectedRecentTransaction = $0?.entry }
-        )) { item in
-            TransactionEditorSheet(entry: item.entry)
-                .environmentObject(accountViewModel)
-                .environmentObject(bitcoinPriceService)
-                .environmentObject(categoryManager)
-        }
-        .onAppear {
-            accountViewModel.fetchAccounts()
-            reloadRecentTransactions()
-            #if DEBUG
-            if ScreenshotLaunch.scene == "account" {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    if let account = visibleAccounts.first {
-                        selectedAccount = account
-                        showingAccountDetail = true
+    }
+
+    private func balanceLifecycle<Content: View>(_ content: Content) -> some View {
+        content
+            .onAppear {
+                accountViewModel.fetchAccounts()
+                reloadRecentTransactions()
+                #if DEBUG
+                if ScreenshotLaunch.scene == "account" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        if let account = visibleAccounts.first {
+                            selectedAccount = account
+                            showingAccountDetail = true
+                        }
+                    }
+                }
+                #endif
+            }
+            .task {
+                if reportsViewModel.hasActiveBitcoinDigitalWallet {
+                    await reportsViewModel.loadUsdBtcReport()
+                }
+            }
+            .onChange(of: showingAddAccount) { _, isPresented in
+                // Refresh accounts when the add account sheet is dismissed
+                if !isPresented {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        accountViewModel.fetchAccounts()
                     }
                 }
             }
-            #endif
-        }
-        .task {
-            if reportsViewModel.hasActiveBitcoinDigitalWallet {
-                await reportsViewModel.loadUsdBtcReport()
-            }
-        }
-        .onChange(of: showingAddAccount) { _, isPresented in
-            // Refresh accounts when the add account sheet is dismissed
-            if !isPresented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    accountViewModel.fetchAccounts()
+            .onChange(of: showingManageAccounts) { _, isPresented in
+                // Refresh accounts when the manage accounts sheet is dismissed
+                if !isPresented {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        accountViewModel.fetchAccounts()
+                    }
                 }
             }
-        }
-        .onChange(of: showingManageAccounts) { _, isPresented in
-            // Refresh accounts when the manage accounts sheet is dismissed
-            if !isPresented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    accountViewModel.fetchAccounts()
-                }
+            .onChange(of: reportsViewModel.ledgerScope) { _, _ in
+                currentAccountPage = 0
+                propertyAccountPage = 0
+                reloadRecentTransactions()
             }
-        }
-        .onChange(of: reportsViewModel.ledgerScope) { _, _ in
-            currentAccountPage = 0
-            reloadRecentTransactions()
-        }
-        .onChange(of: visibleAccounts.count) { _, _ in
-            clampAccountPage()
-        }
-        .onChange(of: inScopeCreditAccounts.count) { _, _ in
-            clampBalanceChipPage()
-        }
-        .onChange(of: showInactiveAccounts) { _, _ in
-            reloadRecentTransactions()
-        }
-        .onChange(of: accountViewModel.ledgerRevision) { _, _ in
-            reloadRecentTransactions()
-        }
-        .onChange(of: accountViewModel.accounts.count) { _, _ in
-            reloadRecentTransactions()
-        }
+            .onChange(of: cashChipAccounts.count) { _, _ in
+                clampAccountPage()
+            }
+            .onChange(of: propertyAndLoanAccounts.count) { _, _ in
+                clampPropertyPage()
+            }
+            .onChange(of: inScopeCreditAccounts.count) { _, _ in
+                clampBalanceChipPage()
+            }
+            .onChange(of: showInactiveAccounts) { _, _ in
+                reloadRecentTransactions()
+            }
+            .onChange(of: accountViewModel.ledgerRevision) { _, _ in
+                reloadRecentTransactions()
+            }
+            .onChange(of: accountViewModel.accounts.count) { _, _ in
+                reloadRecentTransactions()
+            }
     }
     
     // MARK: - Toolbar Buttons
@@ -225,6 +245,7 @@ struct BalanceView: View {
                 withAnimation {
                     showInactiveAccounts.toggle()
                     currentAccountPage = 0
+                    propertyAccountPage = 0
                 }
             } label: {
                 Label(
@@ -266,8 +287,11 @@ struct BalanceView: View {
             GridRow(alignment: .top) {
                 VStack(alignment: .leading, spacing: 16) {
                     currentBalanceChip
-                    if !visibleAccounts.isEmpty {
+                    if !cashChipAccounts.isEmpty {
                         Text("Accounts")
+                            .font(.title3.weight(.semibold))
+                    } else if !propertyAndLoanAccounts.isEmpty {
+                        Text("Property & Loans")
                             .font(.title3.weight(.semibold))
                     }
                 }
@@ -283,27 +307,26 @@ struct BalanceView: View {
 
     private var currentBalanceChip: some View {
         ChipCard(verticalPadding: 10, horizontalPadding: 12) {
-            if inScopeCreditAccounts.isEmpty {
+            TabView(selection: $balanceChipPage) {
                 currentBalancePage
-            } else {
-                TabView(selection: $balanceChipPage) {
-                    currentBalancePage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .tag(0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .tag(0)
+                if !inScopeCreditAccounts.isEmpty {
                     creditCardsPage
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .contentShape(Rectangle())
                         .simultaneousGesture(TapGesture().onEnded { openCreditCards() })
                         .tag(1)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: BalanceChipMetrics.pageHeight)
+                netWorthPage
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .tag(2)
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: BalanceChipMetrics.pageHeight)
         }
         .overlay(alignment: .bottom) {
-            if !inScopeCreditAccounts.isEmpty {
-                balanceChipPageDots
-            }
+            balanceChipPageDots
         }
     }
 
@@ -382,11 +405,51 @@ struct BalanceView: View {
         .accessibilityAction { openCreditCards() }
     }
 
+    private var netWorthPage: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FittedChipLine(
+                text: "Net Worth",
+                maxSize: 13,
+                minSize: 10,
+                weight: .medium,
+                color: .secondary
+            )
+
+            Button {
+                toggleBalancePrivacy()
+            } label: {
+                FittedChipLine(
+                    text: displayedNetWorth,
+                    maxSize: 26,
+                    minSize: 13,
+                    weight: .bold,
+                    design: .rounded
+                )
+                .contentTransition(.opacity)
+                .privacySensitive()
+            }
+            .buttonStyle(.plain)
+
+            FittedChipLine(
+                text: netWorthSubtitle,
+                maxSize: 13,
+                minSize: 10,
+                weight: .regular,
+                color: .secondary
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(netWorthAccessibilityLabel)
+        .accessibilityHint("Shows or hides balances")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggleBalancePrivacy() }
+    }
+
     private var balanceChipPageDots: some View {
         HStack(spacing: 5) {
-            ForEach(0..<2, id: \.self) { index in
+            ForEach(balanceChipPageTags, id: \.self) { tag in
                 Circle()
-                    .fill(index == balanceChipPage ? Color.primary : Color.secondary.opacity(0.3))
+                    .fill(tag == balanceChipPage ? Color.primary : Color.secondary.opacity(0.3))
                     .frame(width: 5, height: 5)
             }
         }
@@ -432,36 +495,47 @@ struct BalanceView: View {
     // MARK: - Accounts Section
     
     private var accountsSection: some View {
+        accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
+    }
+
+    private var propertyAndLoansSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if visibleAccounts.isEmpty {
+            if !cashChipAccounts.isEmpty {
+                Text("Property & Loans")
+                    .font(.title3.weight(.semibold))
+            }
+            accountChipPager(accounts: propertyAndLoanAccounts, page: $propertyAccountPage)
+        }
+    }
+
+    private func accountChipPager(accounts: [Account], page: Binding<Int>) -> some View {
+        let accountsPerPage = 4
+        let totalPages = accounts.isEmpty ? 0 : (accounts.count + accountsPerPage - 1) / accountsPerPage
+
+        return VStack(alignment: .leading, spacing: 8) {
+            if accounts.isEmpty {
                 Text("No accounts to display")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 20)
             } else {
-                // Calculate number of pages (4 accounts per page)
-                let accountsPerPage = 4
-                let totalPages = (visibleAccounts.count + accountsPerPage - 1) / accountsPerPage
-                
                 VStack(spacing: 8) {
-                    TabView(selection: $currentAccountPage) {
+                    TabView(selection: page) {
                         ForEach(0..<totalPages, id: \.self) { pageIndex in
                             let startIndex = pageIndex * accountsPerPage
-                            let endIndex = min(startIndex + accountsPerPage, visibleAccounts.count)
-                            let pageAccounts = Array(visibleAccounts[startIndex..<endIndex])
-                            
+                            let endIndex = min(startIndex + accountsPerPage, accounts.count)
+                            let pageAccounts = Array(accounts[startIndex..<endIndex])
+
                             LazyVGrid(columns: [
                                 GridItem(.flexible(), spacing: 12),
                                 GridItem(.flexible(), spacing: 12)
                             ], alignment: .leading, spacing: 12) {
-                                // Fill with actual accounts first
                                 ForEach(pageAccounts, id: \.objectID) { account in
                                     AccountChipCard(account: account) {
                                         selectedAccount = account
                                         showingAccountDetail = true
                                     }
                                 }
-                                // Fill remaining slots with invisible spacers to maintain grid order
                                 ForEach(pageAccounts.count..<accountsPerPage, id: \.self) { _ in
                                     Color.clear
                                         .frame(height: AccountChipLayout.height)
@@ -473,13 +547,12 @@ struct BalanceView: View {
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .frame(height: AccountChipLayout.pageHeight)
-                    
-                    // Custom page indicator below the chips
+
                     if totalPages > 1 {
                         HStack(spacing: 8) {
                             ForEach(0..<totalPages, id: \.self) { index in
                                 Circle()
-                                    .fill(index == currentAccountPage ? Color.primary : Color.secondary.opacity(0.3))
+                                    .fill(index == page.wrappedValue ? Color.primary : Color.secondary.opacity(0.3))
                                     .frame(width: 8, height: 8)
                             }
                         }
@@ -585,8 +658,65 @@ struct BalanceView: View {
         accountViewModel.accounts.filter { account in
             !account.isHiddenFlag
                 && reportsViewModel.ledgerScope.matches(account.accountScope)
-                && !ActivityLedgerRules.isCreditAccount(account.type)
+                && AccountClassification.countsTowardCashFlow(account.type)
         }
+    }
+
+    private var cashChipAccounts: [Account] {
+        visibleAccounts.filter { account in
+            !AccountClassification.isLongTermAsset(account.type)
+                && !AccountClassification.isLongTermLiability(account.type)
+        }
+    }
+
+    private var propertyAndLoanAccounts: [Account] {
+        visibleAccounts.filter { account in
+            AccountClassification.isLongTermAsset(account.type)
+                || AccountClassification.isLongTermLiability(account.type)
+        }
+    }
+
+    private var netWorthAccounts: [Account] {
+        accountViewModel.accounts.filter { account in
+            !account.isHiddenFlag && reportsViewModel.ledgerScope.matches(account.accountScope)
+        }
+    }
+
+    private var netWorthTotal: Decimal {
+        BalanceMath.netWorth(accounts: netWorthAccounts.map { account in
+            BalanceMath.NetWorthAccount(
+                type: account.type,
+                balance: usdLedgerBalance(for: account),
+                isHidden: account.isHiddenFlag
+            )
+        })
+    }
+
+    private var displayedNetWorth: String {
+        hideBalances
+            ? BalancePrivacy.placeholder
+            : netWorthTotal.formatted(.currency(code: "USD"))
+    }
+
+    private var netWorthSubtitle: String {
+        reportsViewModel.ledgerScope.title
+    }
+
+    private var netWorthAccessibilityLabel: String {
+        if hideBalances {
+            return "Net worth hidden"
+        }
+        let amount = netWorthTotal.formatted(.currency(code: "USD"))
+        return "Net worth \(amount), \(netWorthSubtitle)"
+    }
+
+    private var balanceChipPageTags: [Int] {
+        var tags = [0]
+        if !inScopeCreditAccounts.isEmpty {
+            tags.append(1)
+        }
+        tags.append(2)
+        return tags
     }
 
     private var inScopeCreditAccounts: [Account] {
@@ -679,9 +809,17 @@ struct BalanceView: View {
     }
     
     private var accountPagerTotalPages: Int {
+        pagerTotalPages(for: cashChipAccounts.count)
+    }
+
+    private var propertyPagerTotalPages: Int {
+        pagerTotalPages(for: propertyAndLoanAccounts.count)
+    }
+
+    private func pagerTotalPages(for count: Int) -> Int {
         let accountsPerPage = 4
-        guard !visibleAccounts.isEmpty else { return 0 }
-        return (visibleAccounts.count + accountsPerPage - 1) / accountsPerPage
+        guard count > 0 else { return 0 }
+        return (count + accountsPerPage - 1) / accountsPerPage
     }
 
     private func clampAccountPage() {
@@ -691,10 +829,16 @@ struct BalanceView: View {
         }
     }
 
+    private func clampPropertyPage() {
+        let totalPages = propertyPagerTotalPages
+        if propertyAccountPage >= totalPages {
+            propertyAccountPage = max(totalPages - 1, 0)
+        }
+    }
+
     private func clampBalanceChipPage() {
-        let totalPages = inScopeCreditAccounts.isEmpty ? 1 : 2
-        if balanceChipPage >= totalPages {
-            balanceChipPage = max(totalPages - 1, 0)
+        if !balanceChipPageTags.contains(balanceChipPage) {
+            balanceChipPage = 0
         }
     }
 

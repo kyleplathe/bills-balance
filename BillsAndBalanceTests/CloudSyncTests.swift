@@ -883,6 +883,49 @@ final class CloudSyncApplyTests: XCTestCase {
         XCTAssertEqual(try context.count(for: NSFetchRequest<Account>(entityName: "Account")), 0)
         XCTAssertEqual(try context.count(for: NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")), 0)
     }
+
+    func testRealEstateAndMortgageTypesSyncBothWays() throws {
+        let viewModel = AccountViewModel(context: context)
+        let home = viewModel.addAccount(name: "Home", type: "real estate", startingBalance: 400_000)
+        let loan = viewModel.addAccount(name: "Home Loan", type: "mortgage", startingBalance: -250_000)
+        let userId = UUID().uuidString
+
+        XCTAssertEqual(CloudSyncService.shared.accountUpsertPayload(for: home, userId: userId)["type"] as? String, "real estate")
+        XCTAssertEqual(CloudSyncService.shared.accountUpsertPayload(for: loan, userId: userId)["type"] as? String, "mortgage")
+
+        let remoteHomeID = UUID()
+        let remoteLoanID = UUID()
+        try CloudSyncService.shared.applyRemoteRow(
+            [
+                "id": remoteHomeID.uuidString,
+                "name": "Cabin",
+                "type": "real estate",
+                "starting_balance": "180000.00",
+                "currency": "USD",
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-20T00:00:00Z"
+            ],
+            entityName: "Account",
+            context: context
+        )
+        try CloudSyncService.shared.applyRemoteRow(
+            [
+                "id": remoteLoanID.uuidString,
+                "name": "Cabin Mortgage",
+                "type": "mortgage",
+                "starting_balance": "-120000.00",
+                "currency": "USD",
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-20T00:00:00Z"
+            ],
+            entityName: "Account",
+            context: context
+        )
+
+        let accounts = try context.fetch(NSFetchRequest<Account>(entityName: "Account"))
+        XCTAssertEqual(accounts.first { $0.id == remoteHomeID }?.type, "real estate")
+        XCTAssertEqual(accounts.first { $0.id == remoteLoanID }?.type, "mortgage")
+    }
 }
 
 @MainActor
