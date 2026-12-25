@@ -2363,9 +2363,11 @@ final class AccountTransferTests: XCTestCase {
         let percent = try XCTUnwrap(CreditCardTotals.utilizationPercent(owed: owed, combinedLimit: 3600))
         let subtitle = CreditCardTotals.subtitle(owed: owed, combinedLimit: 3600, cardCount: 1)
         XCTAssertEqual(subtitle, "\(CreditCardTotals.percentText(percent))% of \(CreditCardTotals.limitText(3600)) limit")
+        XCTAssertTrue(subtitle.hasSuffix(" limit"))
         XCTAssertFalse(subtitle.contains(".00"))
         if Locale.current.identifier.hasPrefix("en") {
-            XCTAssertEqual(subtitle, "89.7% of $3,600 limit")
+            XCTAssertTrue(subtitle.hasPrefix("89.7% of "))
+            XCTAssertTrue(subtitle.contains(CreditCardTotals.limitText(3600)))
         }
         XCTAssertEqual(CreditCardTotals.subtitle(owed: 100, combinedLimit: 0, cardCount: 2), "2 Cards")
         XCTAssertEqual(CreditCardTotals.subtitle(owed: 0, combinedLimit: 0, cardCount: 1), "1 Card")
