@@ -1589,9 +1589,9 @@ class AccountViewModel: ObservableObject {
         case .all:
             break
         case .business:
-            predicates.append(NSPredicate(format: "account.accountScope == %@", "business"))
+            predicates.append(NSPredicate(format: "account.scope == %@", "business"))
         case .personal:
-            predicates.append(NSPredicate(format: "account.accountScope == nil OR account.accountScope != %@", "business"))
+            predicates.append(NSPredicate(format: "account.scope == nil OR account.scope != %@", "business"))
         }
         if !includeHidden {
             predicates.append(NSPredicate(format: "account.isHidden == NO"))

@@ -2745,3 +2745,83 @@ final class TransactionSuggestionTests: XCTestCase {
     }
 }
 
+@MainActor
+final class RecentTransactionsScopeTests: XCTestCase {
+    var persistence: PersistenceController!
+    var viewModel: AccountViewModel!
+
+    override func setUp() async throws {
+        persistence = PersistenceController(inMemory: true)
+        viewModel = AccountViewModel(context: persistence.container.viewContext)
+    }
+
+    private func makeAccount(name: String, scope: String?, hidden: Bool = false) -> Account {
+        let account = viewModel.addAccount(name: name, type: "checking", startingBalance: 1000, isHidden: hidden)
+        if let scope {
+            account.accountScope = scope
+        } else {
+            account.setValue(nil, forKey: "scope")
+        }
+        try? persistence.container.viewContext.save()
+        return account
+    }
+
+    @discardableResult
+    private func addEntry(to account: Account, title: String) -> LedgerEntry {
+        viewModel.addManualEntry(
+            to: account,
+            title: title,
+            btcAmount: nil,
+            usdAmount: -12,
+            btcPriceAtTransaction: nil,
+            date: Date(),
+            notes: nil,
+            isReconciled: true,
+            category: "Shopping",
+            isCreditOverride: false
+        )
+    }
+
+    private func titles(_ entries: [LedgerEntry]) -> Set<String> {
+        Set(entries.compactMap(\.title))
+    }
+
+    func testRecentTransactionsFiltersByLedgerScopeWithoutThrowing() {
+        let personal = makeAccount(name: "Personal Checking", scope: "personal")
+        let business = makeAccount(name: "Business Checking", scope: "business")
+        let unset = makeAccount(name: "Unset Scope", scope: nil)
+
+        addEntry(to: personal, title: "Personal Groceries")
+        addEntry(to: business, title: "Business Supplies")
+        addEntry(to: unset, title: "Nil Scope Coffee")
+
+        let all = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .all)
+        XCTAssertEqual(titles(all), ["Personal Groceries", "Business Supplies", "Nil Scope Coffee"])
+
+        let personalEntries = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .personal)
+        XCTAssertEqual(titles(personalEntries), ["Personal Groceries", "Nil Scope Coffee"])
+
+        let businessEntries = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .business)
+        XCTAssertEqual(titles(businessEntries), ["Business Supplies"])
+    }
+
+    func testRecentTransactionsCanExcludeHiddenAccounts() {
+        let visible = makeAccount(name: "Visible", scope: "personal")
+        let hidden = makeAccount(name: "Hidden", scope: "personal", hidden: true)
+        let business = makeAccount(name: "Business", scope: "business")
+
+        addEntry(to: visible, title: "Visible Spend")
+        addEntry(to: hidden, title: "Hidden Spend")
+        addEntry(to: business, title: "Business Spend")
+
+        let includingHidden = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .all, includeHidden: true)
+        XCTAssertEqual(titles(includingHidden), ["Visible Spend", "Hidden Spend", "Business Spend"])
+
+        let excludingHidden = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .all, includeHidden: false)
+        XCTAssertEqual(titles(excludingHidden), ["Visible Spend", "Business Spend"])
+
+        let personalVisible = viewModel.recentTransactions(limit: 20, daysBack: 30, scope: .personal, includeHidden: false)
+        XCTAssertEqual(titles(personalVisible), ["Visible Spend"])
+    }
+}
+
