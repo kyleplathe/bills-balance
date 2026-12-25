@@ -288,6 +288,12 @@ class AccountViewModel: ObservableObject {
     }
     
     func deleteAccount(_ account: Account) {
+        let entries = account.ledgerEntries as? Set<LedgerEntry> ?? []
+        for entry in entries {
+            if let id = entry.id {
+                CloudDeletionQueue.record(entity: "ledger_entry", id: id)
+            }
+        }
         if let id = account.id { CloudDeletionQueue.record(entity: "account", id: id) }
         context.delete(account)
         saveContext()

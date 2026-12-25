@@ -23,7 +23,7 @@ enum SupabaseConfig {
 enum CloudDeletionQueue {
     private static let key = "cloud.pendingDeletions"
 
-    /// Keeps a local tombstone until Supabase has the `public.deletions` row and the live row is gone.
+    /// Keeps a local tombstone until the live Supabase row is gone. The remote tombstone is written only after that delete succeeds.
     static func record(entity: String, id: UUID, deletedAt: Date = Date()) {
         CloudDirtySet.clear(id)
         var rows = pending.filter { row in
@@ -258,6 +258,131 @@ enum CloudSyncPush {
     static func shouldUpload(id: UUID?, isDirty: Bool, updatedAt: Date?, createdAt: Date?, since watermark: Date?) -> Bool {
         if let id, CloudDeletionQueue.contains(id) { return false }
         return CloudSyncWatermark.needsPush(updatedAt: updatedAt, createdAt: createdAt, since: watermark, isDirty: isDirty)
+    }
+}
+
+/// Remote deletion steps. The live row is removed before `public.deletions` is written,
+/// so a failed DELETE cannot tell other devices that a still-live row is gone.
+@MainActor
+protocol CloudDeletionRemote {
+    func detachAccountReferences(accountID: String, updatedAt: String) async throws
+    func deleteLedgerEntries(accountID: String) async throws
+    func detachBillReferences(billID: String, updatedAt: String) async throws
+    func deleteLiveRow(entity: String, id: String) async throws
+    func upsertTombstone(entity: String, id: String, userId: String, deletedAt: String) async throws
+    func revokeTombstone(entity: String, id: String) async throws
+}
+
+@MainActor
+enum CloudDeletionPush {
+    struct Outcome: Equatable {
+        var clearedIDs: [String]
+        var failures: [String]
+    }
+
+    /// Children go first so a parent delete is not blocked by leftover references.
+    static let entityOrder = ["ledger_entry", "import_batch", "bill", "paycheck", "category", "account"]
+
+    /// A failed deletion must not skip pull or the rest of two-way sync.
+    static let deletionFailureBlocksPull = false
+
+    static func ordered(_ rows: [[String: String]]) -> [[String: String]] {
+        rows.enumerated().sorted { lhs, rhs in
+            let left = rank(lhs.element["entity"])
+            let right = rank(rhs.element["entity"])
+            if left != right { return left < right }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    static func liveDeletePath(entity: String, id: String) -> String {
+        "\(remoteTable(for: entity))?id=eq.\(id)"
+    }
+
+    static func tombstoneUpsertPath() -> String {
+        "deletions?on_conflict=user_id,entity,id"
+    }
+
+    static func tombstoneRevokePath(entity: String, id: String) -> String {
+        "deletions?id=eq.\(id)&entity=eq.\(entity)"
+    }
+
+    static func detachAccountPath(table: String, accountID: String) -> String {
+        "\(table)?account_id=eq.\(accountID)"
+    }
+
+    static func ledgerEntriesForAccountPath(accountID: String) -> String {
+        "ledger_entries?account_id=eq.\(accountID)"
+    }
+
+    static func detachBillPath(billID: String) -> String {
+        "ledger_entries?bill_id=eq.\(billID)"
+    }
+
+    static func remoteTable(for entity: String) -> String {
+        switch entity {
+        case "account": return "accounts"
+        case "bill": return "bills"
+        case "paycheck": return "paychecks"
+        case "ledger_entry": return "ledger_entries"
+        case "category": return "categories"
+        case "import_batch": return "import_batches"
+        default: return entity
+        }
+    }
+
+    /// Deletes the live row first, then publishes the tombstone. A failed live delete
+    /// revokes any leftover tombstone and leaves the local queue entry for retry.
+    static func push(
+        pending: [[String: String]],
+        userId: String,
+        remote: CloudDeletionRemote
+    ) async -> Outcome {
+        var clearedIDs: [String] = []
+        var failures: [String] = []
+        for row in ordered(pending) {
+            guard let entity = row["entity"], let id = row["id"] else { continue }
+            let deletedAt = row["deleted_at"] ?? CloudSyncDates.format(Date())
+            do {
+                try await prepareParentDelete(entity: entity, id: id, remote: remote)
+                try await remote.deleteLiveRow(entity: entity, id: id)
+            } catch {
+                try? await remote.revokeTombstone(entity: entity, id: id)
+                failures.append("Cloud sync deletion failed for \(entity) \(id): \(error.localizedDescription)")
+                continue
+            }
+            do {
+                try await remote.upsertTombstone(entity: entity, id: id, userId: userId, deletedAt: deletedAt)
+                clearedIDs.append(id)
+            } catch {
+                failures.append("Cloud sync deletion failed for \(entity) \(id): \(error.localizedDescription)")
+            }
+        }
+        return Outcome(clearedIDs: clearedIDs, failures: failures)
+    }
+
+    private static func prepareParentDelete(
+        entity: String,
+        id: String,
+        remote: CloudDeletionRemote
+    ) async throws {
+        let detachedAt = CloudSyncDates.format(Date())
+        switch entity {
+        case "account":
+            try await remote.deleteLedgerEntries(accountID: id)
+            try await remote.detachAccountReferences(accountID: id, updatedAt: detachedAt)
+        case "bill":
+            try await remote.detachBillReferences(billID: id, updatedAt: detachedAt)
+        default:
+            break
+        }
+    }
+
+    private static func rank(_ entity: String?) -> Int {
+        guard let entity, let index = entityOrder.firstIndex(of: entity) else {
+            return entityOrder.count
+        }
+        return index
     }
 }
 
@@ -845,7 +970,12 @@ final class CloudSyncService: ObservableObject {
         let token = try await accessToken()
         let userId = try await userId()
         let pushCursor = pushWatermark
-        try await pushDeletions(token: token, userId: userId)
+        var deletionError: Error?
+        do {
+            try await pushDeletions(token: token, userId: userId)
+        } catch {
+            deletionError = error
+        }
         try await pullDeletions(context: context, token: token)
         var newestPush: Date?
         for table in CloudTable.all {
@@ -853,6 +983,9 @@ final class CloudSyncService: ObservableObject {
             if let newest = try await push(table, context: context, token: token, userId: userId, since: pushCursor) {
                 newestPush = max(newestPush ?? newest, newest)
             }
+        }
+        if let deletionError {
+            throw deletionError
         }
         notePushSuccess(newest: newestPush, fullSync: pushCursor == nil)
         markHandshakeComplete()
@@ -980,30 +1113,59 @@ final class CloudSyncService: ObservableObject {
     }
 
     private func pushDeletions(token: String, userId: String) async throws {
-        var failures: [String] = []
-        for row in CloudDeletionQueue.pending {
-            guard let entity = row["entity"], let id = row["id"] else { continue }
-            let deletedAt = row["deleted_at"] ?? CloudSyncDates.format(Date())
-            do {
-                try await send(
-                    path: "deletions?on_conflict=user_id,entity,id",
-                    method: "POST",
-                    body: CloudDeletionQueue.tombstoneBody(entity: entity, id: id, userId: userId, deletedAt: deletedAt),
-                    token: token,
-                    prefer: "resolution=merge-duplicates,return=minimal"
-                )
-                let table = CloudTable.remoteName(forDeletion: entity)
-                try await send(path: "\(table)?id=eq.\(id)", method: "DELETE", body: nil, token: token)
-                CloudDeletionQueue.clear(id)
-            } catch {
-                let message = "Cloud sync deletion failed for \(entity) \(id): \(error.localizedDescription)"
+        let outcome = await CloudDeletionPush.push(
+            pending: CloudDeletionQueue.pending,
+            userId: userId,
+            remote: LiveCloudDeletionRemote(service: self, token: token)
+        )
+        for id in outcome.clearedIDs {
+            CloudDeletionQueue.clear(id)
+        }
+        if !outcome.failures.isEmpty {
+            for message in outcome.failures {
                 print(message)
-                failures.append(message)
             }
+            throw CloudSyncError.server(outcome.failures.joined(separator: " "))
         }
-        if !failures.isEmpty {
-            throw CloudSyncError.server(failures.joined(separator: " "))
-        }
+    }
+
+    fileprivate func deleteRemoteLiveRow(entity: String, id: String, token: String) async throws {
+        try await send(path: CloudDeletionPush.liveDeletePath(entity: entity, id: id), method: "DELETE", body: nil, token: token)
+    }
+
+    fileprivate func upsertRemoteTombstone(entity: String, id: String, userId: String, deletedAt: String, token: String) async throws {
+        try await send(
+            path: CloudDeletionPush.tombstoneUpsertPath(),
+            method: "POST",
+            body: CloudDeletionQueue.tombstoneBody(entity: entity, id: id, userId: userId, deletedAt: deletedAt),
+            token: token,
+            prefer: "resolution=merge-duplicates,return=minimal"
+        )
+    }
+
+    fileprivate func revokeRemoteTombstone(entity: String, id: String, token: String) async throws {
+        try await send(
+            path: CloudDeletionPush.tombstoneRevokePath(entity: entity, id: id),
+            method: "DELETE",
+            body: nil,
+            token: token
+        )
+    }
+
+    fileprivate func detachRemoteAccountReferences(accountID: String, updatedAt: String, token: String) async throws {
+        let body: [String: Any] = ["account_id": NSNull(), "updated_at": updatedAt]
+        try await send(path: CloudDeletionPush.detachAccountPath(table: "bills", accountID: accountID), method: "PATCH", body: body, token: token)
+        try await send(path: CloudDeletionPush.detachAccountPath(table: "paychecks", accountID: accountID), method: "PATCH", body: body, token: token)
+        try await send(path: CloudDeletionPush.detachAccountPath(table: "import_batches", accountID: accountID), method: "PATCH", body: body, token: token)
+    }
+
+    fileprivate func deleteRemoteLedgerEntries(accountID: String, token: String) async throws {
+        try await send(path: CloudDeletionPush.ledgerEntriesForAccountPath(accountID: accountID), method: "DELETE", body: nil, token: token)
+    }
+
+    fileprivate func detachRemoteBillReferences(billID: String, updatedAt: String, token: String) async throws {
+        let body: [String: Any] = ["bill_id": NSNull(), "updated_at": updatedAt]
+        try await send(path: CloudDeletionPush.detachBillPath(billID: billID), method: "PATCH", body: body, token: token)
     }
 
     private func pull(_ table: CloudTable, context: NSManagedObjectContext, token: String) async throws {
@@ -1454,18 +1616,6 @@ private struct CloudTable {
     static let all: [CloudTable] = [.accounts, .categories, .bills, .paychecks, .batches, .ledger]
     static let remoteOrder = ["accounts", "categories", "bills", "paychecks", "import_batches", "ledger_entries"]
 
-    static func remoteName(forDeletion entity: String) -> String {
-        switch entity {
-        case "account": return "accounts"
-        case "bill": return "bills"
-        case "paycheck": return "paychecks"
-        case "ledger_entry": return "ledger_entries"
-        case "category": return "categories"
-        case "import_batch": return "import_batches"
-        default: return entity
-        }
-    }
-
     static func localName(forDeletion entity: String) -> String {
         switch entity {
         case "account": return "Account"
@@ -1843,4 +1993,34 @@ private func bill(_ value: Any?, context: NSManagedObjectContext) -> Bill? {
     request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
     request.fetchLimit = 1
     return (try? context.fetch(request))?.first
+}
+
+@MainActor
+private struct LiveCloudDeletionRemote: CloudDeletionRemote {
+    let service: CloudSyncService
+    let token: String
+
+    func detachAccountReferences(accountID: String, updatedAt: String) async throws {
+        try await service.detachRemoteAccountReferences(accountID: accountID, updatedAt: updatedAt, token: token)
+    }
+
+    func deleteLedgerEntries(accountID: String) async throws {
+        try await service.deleteRemoteLedgerEntries(accountID: accountID, token: token)
+    }
+
+    func detachBillReferences(billID: String, updatedAt: String) async throws {
+        try await service.detachRemoteBillReferences(billID: billID, updatedAt: updatedAt, token: token)
+    }
+
+    func deleteLiveRow(entity: String, id: String) async throws {
+        try await service.deleteRemoteLiveRow(entity: entity, id: id, token: token)
+    }
+
+    func upsertTombstone(entity: String, id: String, userId: String, deletedAt: String) async throws {
+        try await service.upsertRemoteTombstone(entity: entity, id: id, userId: userId, deletedAt: deletedAt, token: token)
+    }
+
+    func revokeTombstone(entity: String, id: String) async throws {
+        try await service.revokeRemoteTombstone(entity: entity, id: id, token: token)
+    }
 }
