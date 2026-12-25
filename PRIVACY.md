@@ -11,11 +11,11 @@ Accounts, bills, income, and transactions are stored on your device using Core D
 
 ## Optional cloud account
 
-If you sign in and upload, a copy of your ledger is stored in your Supabase project. Row level security limits that copy to your user. The app uses the anon key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
+If you sign in, a copy of your ledger is stored in your Supabase project and synced across your devices. Row level security limits that copy to your user. The app uses the anon key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
 
 ## Connect Grok
 
-After the books are uploaded, Manage Accounts can create a pairing code that expires in 10 minutes. You type that code when Grok, or another MCP client, asks to connect. The assistant then uses the synced ledger under the access you grant. Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI. You can stop by signing out or by not issuing another code.
+After the books are synced, Manage Accounts can create a pairing code that expires in 10 minutes. You type that code when Grok, or another MCP client, asks to connect. The assistant then uses the synced ledger under the access you grant. Grok is a trademark of xAI. Bills & Balance is not affiliated with xAI. You can stop by signing out or by not issuing another code.
 
 ## Backup
 

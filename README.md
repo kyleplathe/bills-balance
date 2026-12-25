@@ -1,6 +1,6 @@
 # Bills & Balance
 
-A local-first iOS checkbook and bills app: recurring bills, multi-account ledger, calendar, and activity reports. Persistence is **Core Data on this device**. Optional cloud sync uploads to your Supabase project after you confirm. Backup is still a file you export to Files or iCloud Drive. CloudKit stays off.
+A local-first iOS checkbook and bills app: recurring bills, multi-account ledger, calendar, and activity reports. Persistence is **Core Data on this device**. Optional cloud sync keeps books in your Supabase project across devices after you sign in. Backup is still a file you export to Files or iCloud Drive. CloudKit stays off.
 
 ## What’s in the app
 

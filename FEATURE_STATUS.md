@@ -14,11 +14,11 @@ Updated December 18, 2026.
 - BTC display format and starting-balance input stay in sync in Account Editor; Bitcoin UI stays hidden until a BTC digital wallet exists
 - Custom categories via `CategoryManager` / `CategoryPicker`
 - Activity reports (week / month / year) with `CategoryManager` injected so the sheet does not crash
-- On-device Core Data; optional email sign-in and confirmed upload to Supabase; optional Face ID lock; user-initiated Files / iCloud Drive export
+- On-device Core Data; optional email sign-in and two-way Supabase sync, including pull-first on a blank device; optional Face ID lock; user-initiated Files / iCloud Drive export
 - Personal / business scope, per-card monthly spending versus payments, and a Schedule C tax expense report with CSV export
 - Statement import keeps `externalId` and `merchantName`, and shows a reconciliation delta when a statement ending balance is set
 - Onboarding: Start Empty vs Try Sample Data, including recent spending so Activity is populated
-- Connect Grok: pairing code in Manage Accounts after sign-in and upload
+- Connect Grok: pairing code in Manage Accounts after sign-in and the first sync
 - Privacy policy and support links in Manage Accounts
 
 ## Intentionally parked

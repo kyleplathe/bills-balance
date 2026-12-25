@@ -138,19 +138,89 @@ enum CloudSyncScheduling {
     static func shouldRunAutomatic(
         isWorking: Bool,
         isSignedIn: Bool,
-        didUpload: Bool,
+        didCompleteHandshake _: Bool,
         lastStarted: Date?,
         now: Date,
         cooldown: TimeInterval = automaticCooldown
     ) -> Bool {
-        guard isSignedIn, didUpload, !isWorking else { return false }
+        // Signed-in devices sync even before the first handshake finishes, so a blank
+        // second device can pull cloud books without uploading local rows first.
+        guard isSignedIn, !isWorking else { return false }
         if let lastStarted, now.timeIntervalSince(lastStarted) < cooldown { return false }
         return true
     }
 
     /// Remote pulls save Core Data too. Those saves must not schedule another sync.
-    static func shouldScheduleSaveSync(applyingRemoteChanges: Bool, isSignedIn: Bool, didUpload: Bool) -> Bool {
-        !applyingRemoteChanges && isSignedIn && didUpload
+    static func shouldScheduleSaveSync(applyingRemoteChanges: Bool, isSignedIn: Bool, didCompleteHandshake _: Bool) -> Bool {
+        !applyingRemoteChanges && isSignedIn
+    }
+}
+
+/// Sign-in, Sync Now, and Connect Grok after a pull-first start on a blank device.
+enum CloudSyncHandshake {
+    /// Sign-in always starts a two-way sync. Local row count is never a prerequisite.
+    static func startsWithTwoWaySync(localRowCount _: Int) -> Bool {
+        true
+    }
+
+    /// Zero local rows must not block pull, Sync Now, or marking the device ready.
+    static func emptyLocalBlocksSync(localRowCount _: Int) -> Bool {
+        false
+    }
+
+    /// Manual Sync Now is two-way whenever the user is signed in, including after an empty start.
+    static func manualSyncIsTwoWay(isSignedIn: Bool, didCompleteHandshake _: Bool, localRowCount _: Int) -> Bool {
+        isSignedIn
+    }
+
+    /// A full upload of zero local rows is a no-op, not a failure, and must not delete cloud data.
+    static func emptyLocalUploadIsFailure(uploadedCount: Int) -> Bool {
+        uploadedCount < 0
+    }
+
+    /// Connect Grok after this device has finished its first two-way sync, including a pull-only start.
+    static func grokPairingAllowed(isSignedIn: Bool, didCompleteHandshake: Bool) -> Bool {
+        isSignedIn && didCompleteHandshake
+    }
+
+    /// First successful two-way sync marks the device ready even when it started with no local rows.
+    static func shouldMarkReady(syncSucceeded: Bool, localRowCountAtStart _: Int) -> Bool {
+        syncSucceeded
+    }
+}
+
+/// In-app password recovery. The reset email must include `{{ .Token }}` so the 6-digit code stays in the app.
+enum CloudPasswordRecovery {
+    static let otpLength = 6
+    static let minimumPasswordLength = 6
+
+    static func normalizedEmail(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    static func isValidEmail(_ raw: String) -> Bool {
+        let email = normalizedEmail(raw)
+        guard let at = email.firstIndex(of: "@"), at != email.startIndex else { return false }
+        let domain = email[email.index(after: at)...]
+        return domain.contains(".") && !domain.hasPrefix(".") && !domain.hasSuffix(".") && !email.contains(" ")
+    }
+
+    static func normalizedOTP(_ raw: String) -> String {
+        String(raw.filter(\.isNumber).prefix(otpLength))
+    }
+
+    static func isValidOTP(_ raw: String) -> Bool {
+        normalizedOTP(raw).count == otpLength
+    }
+
+    static func passwordProblem(_ password: String, confirmation: String) -> String? {
+        if password.count < minimumPasswordLength {
+            return "Use at least \(minimumPasswordLength) characters for the new password."
+        }
+        if password != confirmation {
+            return "The new passwords do not match."
+        }
+        return nil
     }
 }
 
@@ -444,6 +514,8 @@ final class CloudSyncService: ObservableObject {
     private var saveObserver: NSObjectProtocol?
     private let remoteSaveGate = RemoteSaveGate()
     private var didApplyRemote = false
+    /// Set after a recovery OTP succeeds so a failed password update can retry without a new code.
+    private var recoveryVerifiedEmail: String?
 
     private enum Trigger {
         case automatic
@@ -497,6 +569,45 @@ final class CloudSyncService: ObservableObject {
         let session = try await client.auth.signIn(email: email, password: password)
         self.email = session.user.email ?? email
         status = "Signed in"
+        lastError = nil
+    }
+
+    /// Sends a recovery email. The hosted Reset Password template should show `{{ .Token }}`.
+    func requestPasswordReset(email: String) async throws {
+        let trimmed = CloudPasswordRecovery.normalizedEmail(email)
+        guard CloudPasswordRecovery.isValidEmail(trimmed) else {
+            throw CloudSyncError.server("Enter the email for this cloud account.")
+        }
+        let client = try requireClient()
+        try await client.auth.resetPasswordForEmail(trimmed)
+        recoveryVerifiedEmail = nil
+        status = "Check your email for a 6-digit reset code."
+        lastError = nil
+    }
+
+    /// Verifies the recovery OTP, then sets the new password. Stays inside the app; no Safari redirect.
+    func completePasswordReset(email: String, code: String, newPassword: String, confirmation: String) async throws {
+        let trimmed = CloudPasswordRecovery.normalizedEmail(email)
+        guard CloudPasswordRecovery.isValidEmail(trimmed) else {
+            throw CloudSyncError.server("Enter the email for this cloud account.")
+        }
+        let token = CloudPasswordRecovery.normalizedOTP(code)
+        guard CloudPasswordRecovery.isValidOTP(token) else {
+            throw CloudSyncError.server("Enter the 6-digit code from the email.")
+        }
+        if let problem = CloudPasswordRecovery.passwordProblem(newPassword, confirmation: confirmation) {
+            throw CloudSyncError.server(problem)
+        }
+        let client = try requireClient()
+        if recoveryVerifiedEmail?.caseInsensitiveCompare(trimmed) != .orderedSame {
+            let response = try await client.auth.verifyOTP(email: trimmed, token: token, type: .recovery)
+            recoveryVerifiedEmail = response.session?.user.email ?? response.user.email ?? trimmed
+        }
+        try await client.auth.update(user: UserAttributes(password: newPassword))
+        email = recoveryVerifiedEmail ?? trimmed
+        recoveryVerifiedEmail = nil
+        status = "Password updated"
+        lastError = nil
     }
 
     /// Replaces any unused pairing code for this user and returns a new one.
@@ -505,8 +616,8 @@ final class CloudSyncService: ObservableObject {
         guard email != nil else {
             throw CloudSyncError.server("Sign in before connecting Grok.")
         }
-        guard didUpload else {
-            throw CloudSyncError.server("Upload this device’s books before connecting Grok.")
+        guard CloudSyncHandshake.grokPairingAllowed(isSignedIn: email != nil, didCompleteHandshake: didUpload) else {
+            throw CloudSyncError.server("Sync this device before connecting Grok.")
         }
         let token = try await accessToken()
         let userId = try await userId()
@@ -535,6 +646,7 @@ final class CloudSyncService: ObservableObject {
     func signOut() async {
         try? await client?.auth.signOut()
         email = nil
+        recoveryVerifiedEmail = nil
         uploadSummary = nil
         lastError = nil
         debouncedSaveTask?.cancel()
@@ -557,6 +669,13 @@ final class CloudSyncService: ObservableObject {
         }
     }
 
+    /// Sign-in and a restored session that never finished handshake. Two-way, including a blank device.
+    func beginSync(context: NSManagedObjectContext) {
+        Task { @MainActor in
+            try? await self.sync(context: context)
+        }
+    }
+
     func uploadLocalData(context: NSManagedObjectContext) async throws {
         guard !isWorking else {
             throw CloudSyncError.server("Upload already running.")
@@ -575,7 +694,7 @@ final class CloudSyncService: ObservableObject {
         try await runSync(context: context, trigger: .manual)
     }
 
-    /// Launch, foreground, and debounced local saves. No-ops when signed out, before the first upload,
+    /// Launch, foreground, and debounced local saves. No-ops when signed out,
     /// while a sync is already running, or inside the automatic cooldown.
     func syncAutomatically(context: NSManagedObjectContext) async {
         if Self.isUITestLaunch { return }
@@ -671,12 +790,6 @@ final class CloudSyncService: ObservableObject {
 
     private func runSync(context: NSManagedObjectContext, trigger: Trigger) async throws {
         if trigger != .manual, Self.isUITestLaunch { return }
-        guard didUpload else {
-            if trigger == .manual {
-                status = "Sign in, then upload this device before sync."
-            }
-            return
-        }
         guard email != nil else {
             if trigger == .manual {
                 status = "Sign in to sync."
@@ -693,7 +806,7 @@ final class CloudSyncService: ObservableObject {
             guard CloudSyncScheduling.shouldRunAutomatic(
                 isWorking: isWorking,
                 isSignedIn: true,
-                didUpload: true,
+                didCompleteHandshake: didUpload,
                 lastStarted: lastSyncStarted,
                 now: Date()
             ) else { return }
@@ -709,6 +822,7 @@ final class CloudSyncService: ObservableObject {
         } catch {
             activeSync = nil
             needsFollowUp = false
+            lastError = error.localizedDescription
             status = error.localizedDescription
             throw error
         }
@@ -741,9 +855,17 @@ final class CloudSyncService: ObservableObject {
             }
         }
         notePushSuccess(newest: newestPush, fullSync: pushCursor == nil)
+        markHandshakeComplete()
         markSynced()
         retryTask = nil
+        lastError = nil
         status = "Synced"
+    }
+
+    private func markHandshakeComplete() {
+        guard CloudSyncHandshake.shouldMarkReady(syncSucceeded: true, localRowCountAtStart: 0) else { return }
+        objectWillChange.send()
+        UserDefaults.standard.set(true, forKey: didUploadKey)
     }
 
     private static var isUITestLaunch: Bool {
@@ -764,7 +886,7 @@ final class CloudSyncService: ObservableObject {
         guard CloudSyncScheduling.shouldScheduleSaveSync(
             applyingRemoteChanges: false,
             isSignedIn: email != nil,
-            didUpload: didUpload
+            didCompleteHandshake: didUpload
         ) else { return }
         debouncedSaveTask?.cancel()
         let context = PersistenceController.shared.container.viewContext
@@ -928,26 +1050,60 @@ final class CloudSyncService: ObservableObject {
             status = message
             throw CloudSyncError.server(message)
         }
-        let text = uploadSummaryText(counts)
         let total = counts.values.reduce(0, +)
-        if total == 0 {
+        if total == 0, CloudSyncHandshake.emptyLocalUploadIsFailure(uploadedCount: total) {
+            let text = uploadSummaryText(counts)
             uploadSummary = nil
             lastError = text
             status = text
             throw CloudSyncError.server(text)
         }
-        UserDefaults.standard.set(true, forKey: didUploadKey)
+        if total == 0 {
+            // Empty local books must not fail handshake or wipe the cloud. Pull instead.
+            do {
+                didApplyRemote = false
+                try await pullAll(context: context, token: token)
+            } catch {
+                let message = error.localizedDescription
+                uploadSummary = nil
+                lastError = message
+                status = message
+                throw error
+            }
+            notePushSuccess(newest: Date(), fullSync: true)
+            markHandshakeComplete()
+            markSynced()
+            let pulled = localCounts(context: context).map { "\($0.0.lowercased()) \($0.1)" }.joined(separator: ", ")
+            let text = "No local rows to upload. Pulled cloud data (\(pulled))."
+            uploadSummary = text
+            lastError = nil
+            status = text
+            return
+        }
+        markHandshakeComplete()
         markSynced()
+        let text = uploadSummaryText(counts)
         uploadSummary = text
         lastError = nil
         status = text
+    }
+
+    private func pullAll(context: NSManagedObjectContext, token: String) async throws {
+        didApplyRemote = false
+        try await pullDeletions(context: context, token: token)
+        for table in CloudTable.all {
+            try await pull(table, context: context, token: token)
+        }
+        if didApplyRemote {
+            NotificationCenter.default.post(name: .cloudSyncDidApplyRemoteChanges, object: nil)
+        }
     }
 
     private func uploadSummaryText(_ counts: [String: Int]) -> String {
         let parts = CloudTable.remoteOrder.map { name in "\(name) \(counts[name] ?? 0)" }.joined(separator: ", ")
         let total = CloudTable.remoteOrder.reduce(0) { $0 + (counts[$1] ?? 0) }
         if total == 0 {
-            return "Uploaded \(parts). No local rows were found, so nothing was sent to Supabase."
+            return "No local rows to upload. Cloud data was left unchanged."
         }
         return "Uploaded \(parts)."
     }
