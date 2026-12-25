@@ -217,33 +217,88 @@ final class CloudSyncDeltaTests: XCTestCase {
     func testAutomaticSyncIsThrottledAndManualSavesAreNotAFeedbackLoop() {
         let now = Date()
         XCTAssertFalse(CloudSyncScheduling.shouldRunAutomatic(
-            isWorking: true, isSignedIn: true, didUpload: true, lastStarted: nil, now: now
+            isWorking: true, isSignedIn: true, didCompleteHandshake: true, lastStarted: nil, now: now
         ))
         XCTAssertFalse(CloudSyncScheduling.shouldRunAutomatic(
-            isWorking: false, isSignedIn: false, didUpload: true, lastStarted: nil, now: now
-        ))
-        XCTAssertFalse(CloudSyncScheduling.shouldRunAutomatic(
-            isWorking: false, isSignedIn: true, didUpload: false, lastStarted: nil, now: now
-        ))
-        XCTAssertFalse(CloudSyncScheduling.shouldRunAutomatic(
-            isWorking: false, isSignedIn: true, didUpload: true, lastStarted: now.addingTimeInterval(-5), now: now
+            isWorking: false, isSignedIn: false, didCompleteHandshake: true, lastStarted: nil, now: now
         ))
         XCTAssertTrue(CloudSyncScheduling.shouldRunAutomatic(
-            isWorking: false, isSignedIn: true, didUpload: true, lastStarted: now.addingTimeInterval(-31), now: now
+            isWorking: false, isSignedIn: true, didCompleteHandshake: false, lastStarted: nil, now: now
+        ))
+        XCTAssertFalse(CloudSyncScheduling.shouldRunAutomatic(
+            isWorking: false, isSignedIn: true, didCompleteHandshake: true, lastStarted: now.addingTimeInterval(-5), now: now
+        ))
+        XCTAssertTrue(CloudSyncScheduling.shouldRunAutomatic(
+            isWorking: false, isSignedIn: true, didCompleteHandshake: true, lastStarted: now.addingTimeInterval(-31), now: now
         ))
         XCTAssertFalse(CloudSyncScheduling.shouldScheduleSaveSync(
-            applyingRemoteChanges: true, isSignedIn: true, didUpload: true
+            applyingRemoteChanges: true, isSignedIn: true, didCompleteHandshake: true
         ))
         XCTAssertTrue(CloudSyncScheduling.shouldScheduleSaveSync(
-            applyingRemoteChanges: false, isSignedIn: true, didUpload: true
+            applyingRemoteChanges: false, isSignedIn: true, didCompleteHandshake: true
+        ))
+        XCTAssertTrue(CloudSyncScheduling.shouldScheduleSaveSync(
+            applyingRemoteChanges: false, isSignedIn: true, didCompleteHandshake: false
         ))
         XCTAssertFalse(CloudSyncScheduling.shouldScheduleSaveSync(
-            applyingRemoteChanges: false, isSignedIn: false, didUpload: true
+            applyingRemoteChanges: false, isSignedIn: false, didCompleteHandshake: true
         ))
     }
 
     func testPlusInTimestampsIsEncoded() {
         XCTAssertEqual(CloudSyncQuery.encodeQueryValue("2026-12-13T00:31:27.896532+00:00"), "2026-12-13T00:31:27.896532%2B00:00")
+    }
+
+    func testEmptyDeviceSignInPullsWithoutLocalRows() {
+        XCTAssertTrue(CloudSyncHandshake.startsWithTwoWaySync(localRowCount: 0))
+        XCTAssertTrue(CloudSyncHandshake.startsWithTwoWaySync(localRowCount: 12))
+        XCTAssertFalse(CloudSyncHandshake.emptyLocalBlocksSync(localRowCount: 0))
+        XCTAssertFalse(CloudSyncHandshake.emptyLocalUploadIsFailure(uploadedCount: 0))
+        XCTAssertTrue(CloudSyncHandshake.shouldMarkReady(syncSucceeded: true, localRowCountAtStart: 0))
+        XCTAssertFalse(CloudSyncHandshake.shouldMarkReady(syncSucceeded: false, localRowCountAtStart: 0))
+    }
+
+    func testSyncNowIsTwoWayEvenWhenLocalCountsStartedAtZero() {
+        XCTAssertTrue(CloudSyncHandshake.manualSyncIsTwoWay(
+            isSignedIn: true, didCompleteHandshake: false, localRowCount: 0
+        ))
+        XCTAssertTrue(CloudSyncHandshake.manualSyncIsTwoWay(
+            isSignedIn: true, didCompleteHandshake: true, localRowCount: 0
+        ))
+        XCTAssertFalse(CloudSyncHandshake.manualSyncIsTwoWay(
+            isSignedIn: false, didCompleteHandshake: false, localRowCount: 0
+        ))
+        let fullPull = CloudSyncQuery.pullPath(table: "accounts", since: nil, afterID: nil)
+        XCTAssertFalse(fullPull.contains("updated_at=gte."))
+        XCTAssertTrue(fullPull.contains("select=*"))
+    }
+
+    func testGrokPairingAllowsAPullFirstSecondDevice() {
+        XCTAssertTrue(CloudSyncHandshake.grokPairingAllowed(isSignedIn: true, didCompleteHandshake: true))
+        XCTAssertFalse(CloudSyncHandshake.grokPairingAllowed(isSignedIn: true, didCompleteHandshake: false))
+        XCTAssertFalse(CloudSyncHandshake.grokPairingAllowed(isSignedIn: false, didCompleteHandshake: true))
+    }
+
+    func testPasswordRecoveryValidation() {
+        XCTAssertTrue(CloudPasswordRecovery.isValidEmail(" Person@Example.COM "))
+        XCTAssertEqual(CloudPasswordRecovery.normalizedEmail(" Person@Example.COM "), "person@example.com")
+        XCTAssertFalse(CloudPasswordRecovery.isValidEmail("missing-at-sign"))
+        XCTAssertFalse(CloudPasswordRecovery.isValidEmail("@example.com"))
+        XCTAssertEqual(CloudPasswordRecovery.normalizedOTP("12 34-56"), "123456")
+        XCTAssertTrue(CloudPasswordRecovery.isValidOTP("123456"))
+        XCTAssertFalse(CloudPasswordRecovery.isValidOTP("12345"))
+        let tooShort = String(repeating: "a", count: 5)
+        let candidate = String(repeating: "b", count: 7)
+        let mismatch = String(repeating: "c", count: 7)
+        XCTAssertEqual(
+            CloudPasswordRecovery.passwordProblem(tooShort, confirmation: tooShort),
+            "Use at least 6 characters for the new password."
+        )
+        XCTAssertEqual(
+            CloudPasswordRecovery.passwordProblem(candidate, confirmation: mismatch),
+            "The new passwords do not match."
+        )
+        XCTAssertNil(CloudPasswordRecovery.passwordProblem(candidate, confirmation: candidate))
     }
 
     func testSalesTaxDecodesNullZeroAndValue() throws {
@@ -321,6 +376,66 @@ final class CloudSyncApplyTests: XCTestCase {
             "updated_at": updatedAt,
             "user_id": UUID().uuidString
         ]
+    }
+
+    func testPullsCloudBooksOntoABlankDeviceWithZeroLocalRows() throws {
+        XCTAssertEqual(try context.count(for: NSFetchRequest<Account>(entityName: "Account")), 0)
+        XCTAssertEqual(try context.count(for: NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")), 0)
+        XCTAssertEqual(try context.count(for: NSFetchRequest<Bill>(entityName: "Bill")), 0)
+
+        let accountID = UUID()
+        let entryID = UUID()
+        let billID = UUID()
+        try CloudSyncService.shared.applyRemoteRow(
+            [
+                "id": accountID.uuidString,
+                "name": "Checking",
+                "type": "checking",
+                "starting_balance": "100.00",
+                "currency": "USD",
+                "created_at": "2026-11-01T00:00:00Z",
+                "updated_at": "2026-12-13T00:31:27.896532+00:00"
+            ],
+            entityName: "Account",
+            context: context
+        )
+        try CloudSyncService.shared.applyRemoteRow(
+            [
+                "id": billID.uuidString,
+                "name": "Rent",
+                "amount": "1200.00",
+                "due_date": "2026-12-28T00:00:00Z",
+                "is_paid": false,
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-13T00:31:27.896532+00:00"
+            ],
+            entityName: "Bill",
+            context: context
+        )
+        try CloudSyncService.shared.applyRemoteRow(
+            remoteLedgerRow(
+                id: entryID,
+                accountID: accountID,
+                title: "Grocery",
+                updatedAt: "2026-12-13T00:31:27.896532+00:00"
+            ),
+            entityName: "LedgerEntry",
+            context: context
+        )
+        try context.save()
+
+        let accounts = try context.fetch(NSFetchRequest<Account>(entityName: "Account"))
+        let bills = try context.fetch(NSFetchRequest<Bill>(entityName: "Bill"))
+        let entries = try context.fetch(NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry"))
+        XCTAssertEqual(accounts.count, 1)
+        XCTAssertEqual(accounts.first?.name, "Checking")
+        XCTAssertEqual(bills.count, 1)
+        XCTAssertEqual(bills.first?.name, "Rent")
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?.title, "Grocery")
+        XCTAssertEqual(entries.first?.account?.id, accountID)
+        XCTAssertTrue(CloudSyncHandshake.startsWithTwoWaySync(localRowCount: 0))
+        XCTAssertFalse(CloudSyncHandshake.emptyLocalBlocksSync(localRowCount: 0))
     }
 
     func testPullsBrandNewRemoteLedgerRowIntoAnEmptyStore() throws {

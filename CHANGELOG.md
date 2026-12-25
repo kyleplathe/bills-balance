@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- Cloud Sync sign-in on a blank second device pulls existing books instead of requiring a local upload first. Sync Now stays two-way even when local counts start at 0.
+- In-app Forgot password uses a 6-digit email code so recovery stays in the app.
 - Bills monthly snapshot keeps the All paid badge still after every bill is paid.
 - Optional email sign-in, confirmed local upload, and bidirectional sync for accounts, bills, income, transactions, categories, and import batches. Stale writes refetch. Deletes travel as tombstones.
 - Ledger `kind` drives spending. A card purchase plus its checking payment counts once. Transfers count as zero. Refunds net.
