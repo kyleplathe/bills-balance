@@ -71,6 +71,79 @@ struct BrandLockup: View {
     }
 }
 
+/// Shared surfaces for the Bills and Balance dashboards.
+struct DashboardBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+            LinearGradient(
+                colors: [
+                    Brand.sky.opacity(colorScheme == .dark ? 0.07 : 0.18),
+                    Brand.sky.opacity(0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 320)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct DashboardCardBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var prominent: Bool = false
+    var cornerRadius: CGFloat = 22
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(Color(.secondarySystemGroupedBackground))
+            .overlay {
+                if prominent {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 25 / 255, green: 91 / 255, blue: 166 / 255),
+                                Brand.navy,
+                                Color(red: 10 / 255, green: 32 / 255, blue: 77 / 255)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                } else {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Brand.sky.opacity(colorScheme == .dark ? 0.08 : 0.10),
+                                Color.clear
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    prominent
+                        ? Color.white.opacity(0.16)
+                        : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.05),
+                    lineWidth: 1
+                )
+            }
+            .shadow(
+                color: Brand.navy.opacity(colorScheme == .dark ? 0 : (prominent ? 0.16 : 0.05)),
+                radius: prominent ? 10 : 6,
+                x: 0,
+                y: prominent ? 5 : 2
+            )
+    }
+}
+
 private extension Color {
     init(light: Color, dark: Color) {
         self.init(uiColor: UIColor { traits in

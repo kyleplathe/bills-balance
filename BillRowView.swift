@@ -24,7 +24,7 @@ struct BillRowView: View {
     }
     
     var body: some View {
-        HStack(spacing: compact ? 10 : 16) {
+        HStack(spacing: compact ? 10 : 12) {
             Button {
                 let willMarkPaid = !bill.isPaid
                 
@@ -65,16 +65,16 @@ struct BillRowView: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: bitcoinPriceService.showInBitcoin)
             
             billInfoColumn
-            Spacer(minLength: compact ? 8 : 12)
+            Spacer(minLength: compact ? 8 : 10)
             billAmountColumn
                 .layoutPriority(1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: bitcoinPriceService.showInBitcoin)
         }
-        .padding(.vertical, compact ? 0 : 2)
+        .padding(.vertical, compact ? 0 : 1)
     }
     
     private var billInfoColumn: some View {
-        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+        VStack(alignment: .leading, spacing: compact ? 2 : 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(bill.name ?? "Unknown")
                     .font(compact ? .subheadline.weight(.medium) : .body.weight(.medium))
@@ -160,13 +160,13 @@ struct BillRowView: View {
         VStack(alignment: .trailing, spacing: compact ? 1 : 2) {
             if bitcoinPriceService.showInBitcoin, let amount = bill.amount?.decimalValue {
                 Text(bitcoinPriceService.formatAsSats(amount))
-                    .font(compact ? .subheadline.weight(.semibold) : .headline)
+                    .font(.system(compact ? .subheadline : .body, design: .rounded, weight: .semibold))
                     .foregroundColor(bill.isPaid ? .green : .orange)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             } else {
                 Text(MoneyFormatting.currencyString(bill.amount?.decimalValue ?? .zero))
-                    .font(compact ? .subheadline.weight(.semibold) : .headline)
+                    .font(.system(compact ? .subheadline : .body, design: .rounded, weight: .semibold))
                     .foregroundColor(bill.isPaid ? .green : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

@@ -24,6 +24,7 @@ struct BillListView: View {
     @EnvironmentObject private var notificationManager: NotificationManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingAddBill = false
     @State private var selectedBill: Bill?
     @State private var showingDeleteAlert = false
@@ -83,7 +84,7 @@ struct BillListView: View {
     private var billRowInsets: EdgeInsets {
         useCompactRows
             ? EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-            : EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)
+            : EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
     }
 
     @ViewBuilder
@@ -109,6 +110,7 @@ struct BillListView: View {
                     FallingDollarBillView(spec: dollar.spec)
                 }
             }
+            .background(DashboardBackground())
             .overlayPreferenceValue(PaidBarAnchorKey.self) { anchor in
                 GeometryReader { proxy in
                     if let anchor, celebrateCompletion {
@@ -392,11 +394,17 @@ struct BillListView: View {
     
     private var scopeSection: some View {
         Section {
-            LedgerScopeChip(scope: Binding(
-                get: { reportsViewModel.ledgerScope },
-                set: { reportsViewModel.setLedgerScope($0) }
-            ))
-            .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20))
+            VStack(spacing: 12) {
+                LedgerScopeChip(scope: Binding(
+                    get: { reportsViewModel.ledgerScope },
+                    set: { reportsViewModel.setLedgerScope($0) }
+                ), compact: true)
+
+                if filterMonth == nil {
+                    summaryCard
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
@@ -407,46 +415,38 @@ struct BillListView: View {
     }
 
     // MARK: - Monthly Summary
-    private var summarySection: some View {
-        Section {
-            summaryCard
-                .listRowInsets(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-        }
-    }
-    
     private var summaryCard: some View {
         let currencyCode = Locale.current.currency?.identifier ?? "USD"
         let isBitcoinMode = bitcoinPriceService.showInBitcoin
-        let backgroundColor: Color = isBitcoinMode 
-            ? (colorScheme == .dark ? Color.orange.opacity(0.15) : Color.orange.opacity(0.08))
-            : (colorScheme == .dark ? Color.black.opacity(0.82) : Color(.secondarySystemBackground))
-        let borderColor: Color = isBitcoinMode
-            ? Color.orange.opacity(0.3)
-            : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-        
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(monthFormatter.string(from: Date()))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    
-                    HStack(spacing: 6) {
-                        Text("Monthly Snapshot")
-                            .font(.headline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        
-                        if isBitcoinMode {
-                            Image(systemName: "bitcoinsign.circle.fill")
-                                .font(.caption)
-                                .foregroundColor(.orange)
-                                .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    
+        let primaryText: Color = isBitcoinMode ? .primary : .white
+        let secondaryText: Color = isBitcoinMode ? .secondary : .white.opacity(0.78)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Monthly Snapshot")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                if isBitcoinMode {
+                    Image(systemName: "bitcoinsign.circle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .transition(.scale.combined(with: .opacity))
+                }
+
+                Spacer(minLength: 4)
+
+                Text(monthFormatter.string(from: Date()))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
                     Group {
                         if isBitcoinMode {
                             VStack(alignment: .leading, spacing: 4) {
@@ -457,14 +457,14 @@ struct BillListView: View {
                                     .minimumScaleFactor(0.7)
                                 Text("Remaining: \(bitcoinPriceService.formatAsSats(Decimal(currentMonthRemainingAmount)))")
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(secondaryText)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                                 if bitcoinPriceService.btcToUsdRate > 0 {
                                     if let btcPriceString = formatUSD(bitcoinPriceService.btcToUsdRate) {
                                         Text("BTC: \(btcPriceString)")
                                             .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(secondaryText)
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.8)
                                     }
@@ -475,12 +475,15 @@ struct BillListView: View {
                                 removal: .scale(scale: 0.9).combined(with: .opacity).combined(with: .move(edge: .leading))
                             ))
                         } else {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(currentMonthTotalAmount, format: .currency(code: currencyCode))
-                                    .font(.system(.title3, design: .rounded, weight: .bold))
+                                    .font(.system(.title, design: .rounded, weight: .bold))
+                                    .foregroundStyle(primaryText)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
                                 Text("Remaining: \(currentMonthRemainingAmount, format: .currency(code: currencyCode))")
                                     .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(secondaryText)
                             }
                             .transition(.asymmetric(
                                 insertion: .scale(scale: 0.9).combined(with: .opacity).combined(with: .move(edge: .leading)),
@@ -492,11 +495,11 @@ struct BillListView: View {
                 }
                 Spacer()
                 if currentMonthBillCount > 0 {
-                    VStack(alignment: .trailing, spacing: 8) {
+                    VStack(alignment: .trailing, spacing: 6) {
                         ProgressView(value: Double(currentMonthPaidCount),
                                      total: Double(currentMonthBillCount))
                             .progressViewStyle(.linear)
-                            .tint(isBitcoinMode ? .orange : .green)
+                            .tint(isBitcoinMode ? .orange : Brand.mint)
                             .frame(width: 120)
                             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isBitcoinMode)
                             .shadow(color: (isBitcoinMode ? Color.orange : Color.green).opacity(0.8), radius: monthPaidOff ? max(4, completionGlowRadius * 0.28) : 4)
@@ -581,7 +584,7 @@ struct BillListView: View {
                             } else {
                                 Text("\(currentMonthPaidCount) of \(currentMonthBillCount) paid")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(secondaryText)
                             }
                         }
                         .transaction { transaction in
@@ -591,17 +594,13 @@ struct BillListView: View {
                 }
             }
             
-            Divider()
-                .overlay((isBitcoinMode ? Color.orange.opacity(0.3) : Color.white.opacity(colorScheme == .dark ? 0.08 : 0.12)))
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isBitcoinMode)
-            
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 SummaryPill(title: "\(currentMonthUnpaidCount)",
                             subtitle: "Unpaid",
-                            tint: isBitcoinMode ? .orange : .blue)
+                            tint: isBitcoinMode ? .orange : Brand.sky, onDark: !isBitcoinMode)
                 SummaryPill(title: "\(currentMonthOverdueCount)",
                             subtitle: "Overdue",
-                            tint: .red)
+                            tint: isBitcoinMode ? .red : Color(red: 1, green: 0.62, blue: 0.62), onDark: !isBitcoinMode)
                 
                 // Make paid pill tappable to show/hide paid bills
                 if currentMonthPaidCount > 0 {
@@ -613,13 +612,13 @@ struct BillListView: View {
                     } label: {
                         SummaryPill(title: "\(currentMonthPaidCount)",
                                     subtitle: "Paid",
-                                    tint: .green)
+                                    tint: Brand.mint, onDark: !isBitcoinMode)
                     }
                     .buttonStyle(.plain)
                 } else {
                     SummaryPill(title: "\(currentMonthPaidCount)",
                                 subtitle: "Paid",
-                                tint: .green)
+                                tint: Brand.mint, onDark: !isBitcoinMode)
                 }
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isBitcoinMode)
@@ -627,26 +626,43 @@ struct BillListView: View {
             
             if let upcoming = nextUpcomingBill,
                let dueDate = upcoming.dueDate {
-                VStack(alignment: .leading, spacing: 6) {
+                let nextDueLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                nextDueLayout {
                     Text("Next Due")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(secondaryText)
+                        .fixedSize()
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 4)
+                    }
                     Text("\(upcoming.name ?? "Bill") • \(dueDate, format: .dateTime.month(.abbreviated).day())")
-                        .font(.subheadline)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(primaryText)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.8)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 20)
-        .padding(.horizontal, 18)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(backgroundColor)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(borderColor)
-                )
-        )
+        .padding(16)
+        .background {
+            if isBitcoinMode {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(Color.orange.opacity(colorScheme == .dark ? 0.15 : 0.08))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(Color.orange.opacity(0.3))
+                    }
+            } else {
+                DashboardCardBackground(prominent: true)
+            }
+        }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: isBitcoinMode)
     }
     
@@ -709,9 +725,8 @@ struct BillListView: View {
     private func monthSectionHeader(for date: Date) -> some View {
         HStack {
             Text(monthFormatter.string(from: date))
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundColor(.secondary)
+                .font(.headline)
+                .foregroundColor(.primary)
             
             Spacer()
             
@@ -1127,10 +1142,6 @@ struct BillListView: View {
     private var billList: some View {
         List {
             scopeSection
-
-            if filterMonth == nil {
-                summarySection
-            }
             
             if billViewModel.bills.isEmpty {
                 emptyBillsSection
@@ -1141,6 +1152,10 @@ struct BillListView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(14)
+        .contentMargins(.top, 6, for: .scrollContent)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .scrollContentBackground(.hidden)
     }
     
     private var emptyBillsSection: some View {
@@ -1217,9 +1232,8 @@ struct BillListView: View {
     private func paidBillsSectionHeader(for monthDate: Date) -> some View {
         HStack {
             Text(monthFormatter.string(from: monthDate))
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundColor(.secondary)
+                .font(.headline)
+                .foregroundColor(.primary)
             Spacer()
             Text("Paid Bills")
                 .font(.caption)
@@ -1232,7 +1246,7 @@ struct BillListView: View {
             markBillPaidFromRow(billToMark)
         }, compact: useCompactRows)
         .listRowInsets(billRowInsets)
-        .listRowBackground(Color.clear)
+        .listRowBackground(Color(.secondarySystemGroupedBackground))
         .contentShape(Rectangle())
         .onTapGesture {
             HapticManager.shared.buttonTapped()
@@ -1315,27 +1329,57 @@ private struct PaidBarAnchorKey: PreferenceKey {
 }
 
 private struct SummaryPill: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let subtitle: String
     let tint: Color
-    
+    var onDark: Bool = false
+
+    private var count: some View {
+        Text(title)
+            .font(.system(.subheadline, design: .rounded, weight: .bold))
+            .foregroundStyle(tint)
+    }
+
+    private var label: some View {
+        Text(subtitle)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(onDark ? Color.white.opacity(0.85) : Color.secondary)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(tint)
-            
-            Text(subtitle)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 2) {
+                    count
+                    label
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        count
+                        label
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    VStack(spacing: 2) {
+                        count
+                        label
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(tint.opacity(0.12))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(onDark ? Color.white.opacity(0.10) : tint.opacity(0.12))
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
