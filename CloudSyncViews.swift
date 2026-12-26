@@ -4,6 +4,7 @@ import UIKit
 
 struct CloudSyncStatusLabel: View {
     @ObservedObject private var sync = CloudSyncService.shared
+    var alignment: Alignment = .leading
 
     var body: some View {
         if sync.email != nil {
@@ -11,7 +12,8 @@ struct CloudSyncStatusLabel: View {
                 Text(statusText(at: max(context.date, Date())))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(alignment == .leading ? nil : 1)
+                    .frame(maxWidth: alignment == .leading ? .infinity : nil, alignment: alignment)
             }
         }
     }

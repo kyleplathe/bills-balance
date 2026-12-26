@@ -283,7 +283,7 @@ struct BillListView: View {
         NavigationStack {
             mainContent
                 .navigationTitle("Bills")
-                .navigationBarTitleDisplayMode(useCompactRows ? .inline : .large)
+                .toolbarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .inlineLarge)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if isSearchPresented {
                         liquidGlassSearchBar
