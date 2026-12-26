@@ -67,7 +67,7 @@ struct CalendarTabView: View {
                 }
         }
         .navigationTitle(isLandscape ? "" : "Calendar")
-        .navigationBarTitleDisplayMode(isLandscape ? .inline : .large)
+        .toolbarTitleDisplayMode(isLandscape ? .inline : .inlineLarge)
         .toolbar { calendarToolbar }
     }
     

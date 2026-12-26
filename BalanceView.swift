@@ -38,6 +38,9 @@ struct BalanceView: View {
     @State private var selectedAccount: Account?
     @State private var showInactiveAccounts = false
     @AppStorage("hideBalances") private var hideBalances = false
+    @AppStorage("balancePropertyAndLoansExpanded") private var propertyAndLoansExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingTransfer = false
     @State private var currentAccountPage = 0
     @State private var propertyAccountPage = 0
@@ -59,9 +62,9 @@ struct BalanceView: View {
 
     private var balanceScroll: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                CloudSyncStatusLabel()
+            VStack(spacing: 12) {
                 if accountViewModel.accounts.isEmpty {
+                    CloudSyncStatusLabel()
                     emptyStateView
                 } else {
                     VStack(spacing: 8) {
@@ -72,13 +75,17 @@ struct BalanceView: View {
                         if !propertyAndLoanAccounts.isEmpty {
                             propertyAndLoansSection
                         }
+                        if cashChipAccounts.isEmpty {
+                            CloudSyncStatusLabel(alignment: .trailing)
+                        }
                         LedgerScopeChip(scope: scopeBinding)
                     }
                     recentTransactionsSection
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
         }
         .refreshable {
             await CloudSyncService.shared.syncFromUser(
@@ -86,6 +93,7 @@ struct BalanceView: View {
             )
         }
         .navigationTitle("Balance")
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 addButton
@@ -286,16 +294,7 @@ struct BalanceView: View {
     private var summaryGrid: some View {
         Grid(horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow(alignment: .top) {
-                VStack(alignment: .leading, spacing: 16) {
-                    currentBalanceChip
-                    if !cashChipAccounts.isEmpty {
-                        Text("Accounts")
-                            .font(.title3.weight(.semibold))
-                    } else if !propertyAndLoanAccounts.isEmpty {
-                        Text("Property & Loans")
-                            .font(.title3.weight(.semibold))
-                    }
-                }
+                currentBalanceChip
                 periodActivityChip
             }
         }
@@ -496,70 +495,193 @@ struct BalanceView: View {
     // MARK: - Accounts Section
     
     private var accountsSection: some View {
-        accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    accountsTitle
+                    Spacer(minLength: 4)
+                    if accountPagerTotalPages > 1 {
+                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
+                    }
+                    CloudSyncStatusLabel(alignment: .trailing)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        accountsTitle
+                        Spacer(minLength: 4)
+                        CloudSyncStatusLabel(alignment: .trailing)
+                    }
+                    if accountPagerTotalPages > 1 {
+                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
+        }
+        .padding(.top, 4)
+    }
+
+    private var accountsTitle: some View {
+        Text("Accounts")
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var propertyAndLoansTotal: Decimal {
+        BalanceMath.netWorth(accounts: propertyAndLoanAccounts.map { account in
+            BalanceMath.NetWorthAccount(
+                type: account.type,
+                balance: usdLedgerBalance(for: account),
+                isHidden: account.isHiddenFlag
+            )
+        })
+    }
+
+    private var propertyAndLoansSummary: String {
+        hideBalances
+            ? BalancePrivacy.placeholder
+            : propertyAndLoansTotal.formatted(.currency(code: "USD"))
     }
 
     private var propertyAndLoansSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !cashChipAccounts.isEmpty {
-                Text("Property & Loans")
-                    .font(.title3.weight(.semibold))
+            Button {
+                HapticManager.shared.buttonTapped()
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                    propertyAndLoansExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            propertyAndLoansTitle
+                            if !propertyAndLoansExpanded {
+                                propertyAndLoansSummaryText
+                            }
+                        }
+                        Spacer(minLength: 4)
+                    } else {
+                        propertyAndLoansTitle
+                            .layoutPriority(1)
+                        Spacer(minLength: 4)
+                        if !propertyAndLoansExpanded {
+                            propertyAndLoansSummaryText
+                        } else if propertyPagerTotalPages > 1 {
+                            pageDots(total: propertyPagerTotalPages, selected: propertyAccountPage)
+                        }
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(propertyAndLoansExpanded ? 90 : 0))
+                }
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            accountChipPager(accounts: propertyAndLoanAccounts, page: $propertyAccountPage)
-        }
-    }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Property & Loans")
+            .accessibilityValue(
+                propertyAndLoansExpanded
+                    ? "Expanded"
+                    : "Collapsed, net \(hideBalances ? "hidden" : propertyAndLoansSummary)"
+            )
+            .accessibilityHint(propertyAndLoansExpanded ? "Collapses property and loans" : "Expands property and loans")
+            .accessibilityAddTraits(.isHeader)
 
-    private func accountChipPager(accounts: [Account], page: Binding<Int>) -> some View {
-        let accountsPerPage = 4
-        let totalPages = accounts.isEmpty ? 0 : (accounts.count + accountsPerPage - 1) / accountsPerPage
-
-        return VStack(alignment: .leading, spacing: 8) {
-            if accounts.isEmpty {
-                Text("No accounts to display")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 20)
-            } else {
-                VStack(spacing: 8) {
-                    TabView(selection: page) {
-                        ForEach(0..<totalPages, id: \.self) { pageIndex in
-                            let startIndex = pageIndex * accountsPerPage
-                            let endIndex = min(startIndex + accountsPerPage, accounts.count)
-                            let pageAccounts = Array(accounts[startIndex..<endIndex])
-
-                            LazyVGrid(columns: [
-                                GridItem(.flexible(), spacing: 12),
-                                GridItem(.flexible(), spacing: 12)
-                            ], alignment: .leading, spacing: 12) {
-                                ForEach(pageAccounts, id: \.objectID) { account in
-                                    AccountChipCard(account: account) {
-                                        selectedAccount = account
-                                        showingAccountDetail = true
-                                    }
-                                }
-                                ForEach(pageAccounts.count..<accountsPerPage, id: \.self) { _ in
-                                    Color.clear
-                                        .frame(height: AccountChipLayout.height)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .tag(pageIndex)
-                        }
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(height: AccountChipLayout.pageHeight)
-
-                    if totalPages > 1 {
-                        HStack(spacing: 8) {
-                            ForEach(0..<totalPages, id: \.self) { index in
-                                Circle()
-                                    .fill(index == page.wrappedValue ? Color.primary : Color.secondary.opacity(0.3))
-                                    .frame(width: 8, height: 8)
-                            }
-                        }
-                    }
+            if propertyAndLoansExpanded {
+                accountChipPager(accounts: propertyAndLoanAccounts, page: $propertyAccountPage)
+                    .transition(.opacity)
+                if dynamicTypeSize.isAccessibilitySize && propertyPagerTotalPages > 1 {
+                    pageDots(total: propertyPagerTotalPages, selected: propertyAccountPage)
+                        .frame(maxWidth: .infinity)
                 }
             }
+        }
+        .padding(.top, cashChipAccounts.isEmpty ? 4 : 0)
+    }
+
+    private var propertyAndLoansTitle: some View {
+        Text("Property & Loans")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.8)
+    }
+
+    private var propertyAndLoansSummaryText: some View {
+        Text(propertyAndLoansSummary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .privacySensitive()
+    }
+
+    private func pageDots(total: Int, selected: Int) -> some View {
+        HStack(spacing: 5) {
+            ForEach(0..<total, id: \.self) { index in
+                Circle()
+                    .fill(index == selected ? Color.primary : Color.secondary.opacity(0.3))
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(selected + 1) of \(total)")
+    }
+
+    private func accountGrid(_ accounts: [Account]) -> some View {
+        LazyVGrid(columns: [
+            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 12)
+        ], alignment: .leading, spacing: AccountChipLayout.spacing) {
+            ForEach(accounts, id: \.objectID) { account in
+                AccountChipCard(account: account) {
+                    selectedAccount = account
+                    showingAccountDetail = true
+                }
+            }
+            if accounts.count % 2 == 1 {
+                Color.clear
+                    .frame(height: AccountChipLayout.height)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func accountChipPager(accounts: [Account], page: Binding<Int>) -> some View {
+        let accountsPerPage = 4
+        let totalPages = pagerTotalPages(for: accounts.count)
+        let selectedPage = min(max(page.wrappedValue, 0), max(totalPages - 1, 0))
+        let selectedCount = max(0, min(accountsPerPage, accounts.count - selectedPage * accountsPerPage))
+
+        if accounts.isEmpty {
+            Text("No accounts to display")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 20)
+        } else if totalPages == 1 {
+            accountGrid(accounts)
+        } else {
+            TabView(selection: page) {
+                ForEach(0..<totalPages, id: \.self) { pageIndex in
+                    let startIndex = pageIndex * accountsPerPage
+                    let endIndex = min(startIndex + accountsPerPage, accounts.count)
+                    accountGrid(Array(accounts[startIndex..<endIndex]))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .tag(pageIndex)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: AccountChipLayout.height(for: selectedCount))
+            .clipped()
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selectedCount > 2)
         }
     }
     
@@ -938,7 +1060,9 @@ private struct ChipCard<Content: View>: View {
 private enum AccountChipLayout {
     static let height: CGFloat = 72
     static let spacing: CGFloat = 12
-    static var pageHeight: CGFloat { height * 2 + spacing }
+    static func height(for count: Int) -> CGFloat {
+        count > 2 ? height * 2 + spacing : height
+    }
 }
 
 private struct AccountChipCard: View {

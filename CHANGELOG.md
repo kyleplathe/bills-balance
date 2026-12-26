@@ -8,6 +8,7 @@
 
 ## Unreleased
 
+- Balance removes unused account rows, collapses Property & Loans, and combines sync status and page indicators with section headings. Main tab titles share the toolbar row by default.
 - Credit-card utilization on Balance uses only cards with a credit limit above zero, so installment balances without a limit cannot push the percentage over 100%. The chip still shows the total amount owed.
 - Installment loan is an account type next to mortgage. Affirm, Cherry, and similar loans sit in Property & Loans, stay out of Current Balance and Credit Cards, and still count in Net Worth.
 - Balance splits cash flow from net worth. Current Balance stays spendable cash. Real estate and mortgages sit in Property & Loans. Net Worth is cash + investments + real estate − credit cards owed − mortgage owed.
