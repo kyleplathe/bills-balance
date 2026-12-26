@@ -17,12 +17,6 @@ struct LedgerEntrySheetItem: Identifiable {
     }
 }
 
-enum WalletBarData {
-    case week([(day: Date, expenses: Decimal)])
-    case month([Decimal], month: Date)
-    case year([(month: Date, income: Decimal, expenses: Decimal, fees: Decimal)])
-}
-
 enum ActivityMoneyFormat {
     static func string(usd: Decimal, bitcoin: BitcoinPriceService, fractionDigits: Int = 2) -> String {
         if bitcoin.showInBitcoin {
@@ -53,10 +47,7 @@ struct WalletActivityBar: View {
     var onDark: Bool = false
 
     private var fill: LinearGradient {
-        if categories.contains(where: { $0.amount > 0 }) {
-            return CategoryStyle.valueWeightedGradient(categories: categories)
-        }
-        return CategoryStyle.appleCardSpectrum
+        CategoryStyle.chartGradient(categories: categories)
     }
 
     private func barShape(height: CGFloat) -> UnevenRoundedRectangle {

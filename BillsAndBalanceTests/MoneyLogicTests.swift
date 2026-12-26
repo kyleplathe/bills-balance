@@ -2501,17 +2501,43 @@ final class CategoryStyleTests: XCTestCase {
         XCTAssertEqual(CategoryStyle.icon(for: "Digital Wallet Fees"), "bitcoinsign.circle.fill")
     }
 
-    func testCompactGradientUsesTopCategories() {
-        let gradient = CategoryStyle.compactGradient(categories: [
-            ("Housing", 300),
-            ("Food & Dining", 100),
-            ("Shopping", 20)
+    func testChartColorsKeepConsistentOrder() {
+        let first = CategoryStyle.chartColors(categories: [
+            ("Business", 500),
+            ("Housing", 100),
+            ("Food & Dining", 200),
+            ("Travel", 300)
         ])
-        XCTAssertNotNil(gradient)
+        let second = CategoryStyle.chartColors(categories: [
+            ("Travel", 100),
+            ("Food & Dining", 500),
+            ("Business", 200),
+            ("Housing", 300)
+        ])
+        XCTAssertEqual(first.count, 4)
+        XCTAssertEqual(first, second)
     }
 
-    func testAppleCardSpectrumIsChartMapped() {
-        XCTAssertNotNil(CategoryStyle.appleCardSpectrum)
+    func testChartColorsCombineSimilarCategoriesAndLimitBands() {
+        let similar = CategoryStyle.chartColors(categories: [
+            ("Business", 100),
+            ("Subscriptions", 100),
+            ("Insurance", 100)
+        ])
+        XCTAssertEqual(similar.count, 1)
+
+        let many = CategoryStyle.chartColors(categories: [
+            ("Healthcare", 100),
+            ("Food & Dining", 100),
+            ("Shopping", 100),
+            ("Travel", 100),
+            ("Personal Care", 100),
+            ("Transportation", 100),
+            ("Business", 100),
+            ("Entertainment", 100)
+        ])
+        XCTAssertLessThanOrEqual(many.count, 5)
+        XCTAssertTrue(CategoryStyle.chartColors(categories: [("Other", 0)]).isEmpty)
     }
 }
 

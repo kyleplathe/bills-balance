@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- Spending chart bars combine similar category colors and use smooth, opaque gradients in a consistent order.
+
 - Spending chart bars use a consistent category color order across time periods. Bitcoin Deflation charts and the Bitcoin share card use the updated card design with orange accents.
 
 - Spending chart bars on Balance and Reports have rounded tops and smooth category gradients that span each individual bar.
