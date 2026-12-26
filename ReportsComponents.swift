@@ -43,7 +43,6 @@ struct WalletActivityBar: View {
     var isPlaceholder: Bool = false
     var appeared: Bool = true
     var delay: Double = 0
-    var showsTrack: Bool = false
     var onDark: Bool = false
 
     private var fill: LinearGradient {
@@ -65,13 +64,11 @@ struct WalletActivityBar: View {
     var body: some View {
         let visible = appeared || reduceMotion
         let displayedHeight = visible ? barHeight : min(3, barHeight)
-        let trackHeight = showsTrack ? chartHeight : 3
-
         ZStack(alignment: .bottom) {
-            if showsTrack || isPlaceholder {
-                barShape(height: trackHeight)
-                    .fill(onDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.06))
-                    .frame(width: width, height: trackHeight)
+            if isPlaceholder {
+                barShape(height: 3)
+                    .fill(onDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.10))
+                    .frame(width: width, height: 3)
             }
 
             if !isPlaceholder {
@@ -324,53 +321,58 @@ struct CompactWalletStackedCategoryBarChart: View {
     let period: ReportsViewModel.WalletPeriod
     let appeared: Bool
 
-    private var categoryBreakdown: [(period: String, categories: [(name: String, amount: Decimal)])] {
+    private let chartHeight: CGFloat = 52
+
+    private var categoryBreakdown: ReportsViewModel.ActivityCategoryBreakdown {
         reportsViewModel.ensureBalanceActivityCache()
         return reportsViewModel.balanceCategoryBreakdown
     }
 
-    private var maxValue: Double {
-        let values = categoryBreakdown.map { period in
-            period.categories.reduce(Decimal(0)) { $0 + $1.amount }
-        }.map { ($0 as NSDecimalNumber).doubleValue }
-        return max(values.max() ?? 0, 1)
-    }
-
-    private func actualValue(for periodData: (period: String, categories: [(name: String, amount: Decimal)])) -> Double {
-        let totalAmount = periodData.categories.reduce(Decimal(0)) { $0 + $1.amount }
-        return (totalAmount as NSDecimalNumber).doubleValue
-    }
-
-    private let chartHeight: CGFloat = 40
-    private var barWidth: CGFloat { categoryBreakdown.count > 8 ? 7 : 9 }
-    private var endInset: CGFloat { period == .year ? 2 : 6 }
-
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            ForEach(Array(categoryBreakdown.enumerated()), id: \.offset) { index, periodData in
-                if index > 0 {
-                    Spacer(minLength: 4)
+        let breakdown = categoryBreakdown
+        let values = breakdown.map { item in
+            (item.categories.reduce(Decimal(0)) { $0 + $1.amount } as NSDecimalNumber).doubleValue
+        }
+        let maxValue = max(values.max() ?? 0, 1)
+
+        GeometryReader { geometry in
+            let count = max(breakdown.count, 1)
+            let spacing: CGFloat = count > 8 ? 3 : 5
+            let available = max(0, geometry.size.width - spacing * CGFloat(count - 1))
+            let preferredWidth: CGFloat = count > 8 ? 8 : 12
+            let barWidth = min(preferredWidth, available / CGFloat(count))
+
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(Array(breakdown.enumerated()), id: \.offset) { index, item in
+                    if index > 0 {
+                        Spacer(minLength: spacing)
+                    }
+
+                    let value = values[index]
+                    let hasValue = value > 0
+                    let height = hasValue ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
+
+                    WalletActivityBar(
+                        width: barWidth,
+                        barHeight: height,
+                        chartHeight: chartHeight,
+                        categories: item.categories,
+                        isPlaceholder: !hasValue,
+                        appeared: appeared,
+                        delay: Double(index) * 0.04
+                    )
                 }
-
-                let value = actualValue(for: periodData)
-                let hasValue = value > 0
-                let height = hasValue ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
-
-                WalletActivityBar(
-                    width: barWidth,
-                    barHeight: height,
-                    chartHeight: chartHeight,
-                    categories: periodData.categories,
-                    isPlaceholder: !hasValue,
-                    appeared: appeared,
-                    delay: Double(index) * 0.04,
-                    showsTrack: true
-                )
+            }
+            .frame(width: geometry.size.width, height: chartHeight, alignment: .bottom)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(height: 0.5)
+                    .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, endInset)
         .frame(maxWidth: .infinity)
-        .frame(height: chartHeight, alignment: .bottom)
+        .frame(height: chartHeight)
     }
 }
 

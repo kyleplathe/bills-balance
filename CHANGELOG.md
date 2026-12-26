@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.
+
 - Spending chart bars combine similar category colors and use smooth, opaque gradients in a consistent order.
 
 - Spending chart bars use a consistent category color order across time periods. Bitcoin Deflation charts and the Bitcoin share card use the updated card design with orange accents.
