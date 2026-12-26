@@ -132,6 +132,7 @@ struct ExpenseReportData {
 
 struct TaxExpenseRow: Identifiable {
     let id: UUID
+    let objectID: NSManagedObjectID
     let date: Date
     let title: String
     let merchant: String
@@ -151,17 +152,32 @@ struct TaxCategorySection: Identifiable {
     let rows: [TaxExpenseRow]
 }
 
+struct TaxSalesTaxResaleRow: Identifiable {
+    var id: NSManagedObjectID { objectID }
+    let objectID: NSManagedObjectID
+    let date: Date
+    let title: String
+    let accountName: String
+    let tax: Decimal
+}
+
 struct TaxExpenseReport {
     let year: Int
     let scheduleC: [TaxCategorySection]
     let untagged: [TaxExpenseRow]
     let ownerPaid: [TaxCategorySection]
+    let grossIncome: Decimal
+    let incomeRows: [TaxExpenseRow]
+    let salesTaxQuarters: [Decimal]
+    let salesTaxResaleRows: [TaxSalesTaxResaleRow]
 
     var untaggedCount: Int { untagged.count }
     var untaggedTotal: Decimal { untagged.reduce(0) { $0 + $1.amount } }
     var deductibleTotal: Decimal {
         scheduleC.reduce(0) { $0 + $1.deductible } + ownerPaid.reduce(0) { $0 + $1.deductible }
     }
+    var netProfit: Decimal { grossIncome - deductibleTotal - untaggedTotal }
+    var salesTaxTotal: Decimal { salesTaxQuarters.reduce(0, +) }
 }
 
 struct CardMonthLine: Identifiable {
@@ -2025,6 +2041,52 @@ final class ReportsViewModel: ObservableObject {
         var schedule: [String: [TaxExpenseRow]] = [:]
         var untagged: [TaxExpenseRow] = []
         var owner: [String: [TaxExpenseRow]] = [:]
+        var incomeRows: [TaxExpenseRow] = []
+        var salesTaxQuarters = Array(repeating: Decimal(0), count: 4)
+        var salesTaxResaleRows: [TaxSalesTaxResaleRow] = []
+
+        for entry in entries {
+            guard let account = entry.account, !account.isHiddenFlag else { continue }
+            let kind = entry.storedKind
+            if kind == LedgerKind.income && account.accountScope == "business" {
+                let amount = abs(reportUSDAmount(for: entry, account: account, btcService: bitcoinPriceService))
+                incomeRows.append(TaxExpenseRow(
+                    id: entry.id ?? UUID(),
+                    objectID: entry.objectID,
+                    date: entry.date ?? start,
+                    title: entry.title ?? "",
+                    merchant: entry.merchantNameValue,
+                    amount: amount,
+                    deductible: 0,
+                    category: "",
+                    accountName: account.name ?? "",
+                    receiptNote: entry.receiptNoteValue,
+                    section: "income"
+                ))
+            }
+
+            guard LedgerKind.countsAsSpending(kind),
+                  account.accountScope == "business" || entry.isBusinessExpenseFlag,
+                  let date = entry.date else { continue }
+            let salesTax = entry.countedSalesTax
+            let signedTax = kind == LedgerKind.refund ? -salesTax : salesTax
+            let month = calendar.component(.month, from: date)
+            let quarter = (month - 1) / 3
+            if salesTaxQuarters.indices.contains(quarter) {
+                salesTaxQuarters[quarter] += signedTax
+            }
+            if entry.taxCategoryValue == "COGS / Parts" && salesTax > 0 {
+                let merchant = entry.merchantNameValue
+                let title = merchant.isEmpty ? (entry.title ?? "") : merchant
+                salesTaxResaleRows.append(TaxSalesTaxResaleRow(
+                    objectID: entry.objectID,
+                    date: date,
+                    title: title.isEmpty ? "Purchase" : title,
+                    accountName: account.name ?? "",
+                    tax: signedTax
+                ))
+            }
+        }
 
         for entry in entries {
             guard let account = entry.account, !account.isHiddenFlag else { continue }
@@ -2036,6 +2098,7 @@ final class ReportsViewModel: ObservableObject {
             let businessAccount = account.accountScope == "business"
             let row = TaxExpenseRow(
                 id: entry.id ?? UUID(),
+                objectID: entry.objectID,
                 date: entry.date ?? start,
                 title: entry.title ?? "",
                 merchant: entry.merchantNameValue,
@@ -2072,8 +2135,18 @@ final class ReportsViewModel: ObservableObject {
             year: year,
             scheduleC: sections(schedule),
             untagged: untagged.sorted { $0.date > $1.date },
-            ownerPaid: sections(owner)
+            ownerPaid: sections(owner),
+            grossIncome: incomeRows.reduce(Decimal(0)) { $0 + $1.amount },
+            incomeRows: incomeRows.sorted { $0.date > $1.date },
+            salesTaxQuarters: salesTaxQuarters,
+            salesTaxResaleRows: salesTaxResaleRows.sorted { $0.date > $1.date }
         )
+    }
+
+    func taxReportEntry(for objectID: NSManagedObjectID) -> LedgerEntry? {
+        guard let entry = try? context.existingObject(with: objectID) as? LedgerEntry,
+              !entry.isDeleted else { return nil }
+        return entry
     }
 
     func taxCSV(_ report: TaxExpenseReport) -> String {
@@ -2096,6 +2169,15 @@ final class ReportsViewModel: ObservableObject {
         for section in report.scheduleC { append(section.rows) }
         append(report.untagged)
         for section in report.ownerPaid { append(section.rows) }
+        append(report.incomeRows)
+        lines.append("")
+        lines.append("summary,gross_income,\(report.grossIncome)")
+        lines.append("summary,deductible_expenses,\(report.deductibleTotal)")
+        lines.append("summary,untagged_business,\(report.untaggedTotal)")
+        lines.append("summary,net_profit,\(report.netProfit)")
+        for (index, amount) in report.salesTaxQuarters.enumerated() {
+            lines.append("summary,sales_tax_q\(index + 1),\(amount)")
+        }
         return lines.joined(separator: "\n")
     }
 
