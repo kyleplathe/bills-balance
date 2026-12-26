@@ -38,9 +38,10 @@ enum ActivityMoneyFormat {
     }
 }
 
-/// Skinny rounded-rect bar. Filled bars use a category-weighted vertical blend
-/// (or the Apple Card spectrum fallback) masked to bar height so color tracks Y.
+/// Skinny bar with rounded top corners and a flat base.
+/// Each bar displays the full category blend for its own period.
 struct WalletActivityBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let width: CGFloat
     let barHeight: CGFloat
     let chartHeight: CGFloat
@@ -58,33 +59,41 @@ struct WalletActivityBar: View {
         return CategoryStyle.appleCardSpectrum
     }
 
+    private func barShape(height: CGFloat) -> UnevenRoundedRectangle {
+        let top = min(width * 0.35, max(0, height) / 2)
+        let bottom = min(1.5, max(0, height) / 2)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top,
+            bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom,
+            topTrailingRadius: top,
+            style: .continuous
+        )
+    }
+
     var body: some View {
-        let radius = min(2, width / 2)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let displayedHeight = appeared ? barHeight : min(6, barHeight)
-        let displayedTrackHeight = appeared ? chartHeight : min(6, chartHeight)
+        let visible = appeared || reduceMotion
+        let displayedHeight = visible ? barHeight : min(3, barHeight)
+        let trackHeight = showsTrack ? chartHeight : 3
 
         ZStack(alignment: .bottom) {
             if showsTrack || isPlaceholder {
-                shape
-                    .fill(onDark ? Color.white.opacity(0.22) : Color.secondary.opacity(0.18))
-                    .frame(
-                        width: width,
-                        height: showsTrack ? displayedTrackHeight : displayedHeight
-                    )
+                barShape(height: trackHeight)
+                    .fill(onDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.06))
+                    .frame(width: width, height: trackHeight)
             }
 
             if !isPlaceholder {
-                Rectangle()
+                barShape(height: displayedHeight)
                     .fill(fill)
-                    .frame(width: width, height: chartHeight)
-                    .mask(alignment: .bottom) {
-                        shape.frame(width: width, height: displayedHeight)
-                    }
+                    .frame(width: width, height: displayedHeight)
             }
         }
         .frame(width: width, height: chartHeight, alignment: .bottom)
-        .animation(.spring(response: 0.55, dampingFraction: 0.78).delay(delay), value: appeared)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86).delay(delay),
+            value: appeared
+        )
     }
 }
 
@@ -250,7 +259,7 @@ struct WalletStackedCategoryBarChart: View {
     var body: some View {
         let chartHeight: CGFloat = 180
         let yAxisWidth: CGFloat = 36
-        let barWidth: CGFloat = categoryBreakdown.count > 8 ? 10 : 14
+        let barWidth: CGFloat = categoryBreakdown.count > 8 ? 12 : 18
         let columnSpacing: CGFloat = categoryBreakdown.count > 8 ? 4 : 6
         let ticks = yAxisValues
 
@@ -261,7 +270,7 @@ struct WalletStackedCategoryBarChart: View {
                         ForEach(Array(ticks.reversed().enumerated()), id: \.offset) { index, _ in
                             if index > 0 { Spacer(minLength: 0) }
                             Rectangle()
-                                .fill(Color.white.opacity(0.22))
+                                .fill(Color.white.opacity(index == ticks.count - 1 ? 0.28 : 0.12))
                                 .frame(height: 0.5)
                         }
                     }
@@ -288,8 +297,8 @@ struct WalletStackedCategoryBarChart: View {
                 HStack(spacing: columnSpacing) {
                     ForEach(Array(categoryBreakdown.enumerated()), id: \.offset) { index, periodData in
                         Text(xAxisLabel(for: periodData))
-                            .font(.caption2)
-                            .foregroundStyle(Color.white.opacity(0.78))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color.white.opacity(0.72))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
@@ -304,7 +313,8 @@ struct WalletStackedCategoryBarChart: View {
                     if index > 0 { Spacer(minLength: 0) }
                     Text(formatAmount(tick))
                         .font(.caption2)
-                        .foregroundStyle(Color.white.opacity(0.78))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white.opacity(0.72))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -341,7 +351,7 @@ struct CompactWalletStackedCategoryBarChart: View {
     }
 
     private let chartHeight: CGFloat = 40
-    private let barWidth: CGFloat = 7
+    private var barWidth: CGFloat { categoryBreakdown.count > 8 ? 7 : 9 }
     private var endInset: CGFloat { period == .year ? 2 : 6 }
 
     var body: some View {

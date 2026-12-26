@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 enum CategoryStyle {
     /// High-chroma tones aligned to Apple Card category hues (Food→orange,
@@ -96,8 +97,7 @@ enum CategoryStyle {
 
     /// Fallback spectrum when a bar has no category breakdown — Apple Card hue order
     /// (red → orange → yellow → green → blue → purple → pink) in the electric-sunset family.
-    /// Long overlapping stops so colors melt instead of banding. Map this to the *chart*
-    /// height (not each bar) so every bar shares the same color at the same Y.
+    /// Long overlapping stops so colors melt instead of banding.
     static let appleCardSpectrum = LinearGradient(
         stops: [
             .init(color: Tone.rose,      location: 0.00),
@@ -120,54 +120,70 @@ enum CategoryStyle {
     /// Vertical gradient whose color bands are sized by each category's share of spending.
     static func valueWeightedGradient(categories: [(name: String, amount: Decimal)]) -> LinearGradient {
         let positive = categories.filter { $0.amount > 0 }
-        guard !positive.isEmpty else {
-            return LinearGradient(colors: [Color.gray.opacity(0.3)], startPoint: .bottom, endPoint: .top)
-        }
-
         let total = positive.reduce(Decimal(0)) { $0 + $1.amount }
-        guard total > 0 else {
+        guard !positive.isEmpty, total > 0 else {
             return LinearGradient(colors: [Color.gray.opacity(0.3)], startPoint: .bottom, endPoint: .top)
         }
 
-        let sorted = positive.sorted { $0.amount > $1.amount }
+        let sorted = positive.enumerated().sorted { lhs, rhs in
+            if lhs.element.amount == rhs.element.amount {
+                return lhs.offset < rhs.offset
+            }
+            return lhs.element.amount > rhs.element.amount
+        }.map(\.element)
+
         if sorted.count == 1 {
-            let color = color(for: sorted[0].name)
-            return LinearGradient(colors: [color, color.opacity(0.85)], startPoint: .bottom, endPoint: .top)
+            let base = color(for: sorted[0].name)
+            return LinearGradient(
+                colors: [base, blended(base, with: .white, amount: 0.22)],
+                startPoint: .bottom,
+                endPoint: .top
+            )
         }
 
-        var stops: [Gradient.Stop] = []
-        var cursor: Double = 0
-        for (index, category) in sorted.enumerated() {
-            let share = ((category.amount as NSDecimalNumber).doubleValue)
-                / ((total as NSDecimalNumber).doubleValue)
-            let color = color(for: category.name)
-            let nextColor: Color = {
-                guard index + 1 < sorted.count else { return color }
-                return self.color(for: sorted[index + 1].name)
-            }()
-            // Longer soft overlap between category bands so adjacent colors melt together.
-            let blend = min(0.35, max(0.10, share * 0.70))
-            let holdEnd = max(cursor, cursor + share - blend)
-            let bandEnd = min(1, cursor + share)
-            let mid = (holdEnd + bandEnd) / 2
+        let totalValue = (total as NSDecimalNumber).doubleValue
+        let shares = sorted.map { ($0.amount as NSDecimalNumber).doubleValue / totalValue }
+        let colors = sorted.map { color(for: $0.name) }
+        var stops: [Gradient.Stop] = [.init(color: colors[0], location: 0)]
+        var cursor = 0.0
 
-            if index == 0 {
-                stops.append(Gradient.Stop(color: color, location: 0))
+        for index in 0..<(sorted.count - 1) {
+            cursor += shares[index]
+            // Blend across each boundary, limiting the transition to adjacent bands.
+            let halfTransition = min(shares[index], shares[index + 1]) * 0.5
+            let start = cursor - halfTransition
+            let end = cursor + halfTransition
+
+            for step in 0...4 {
+                let t = Double(step) / 4
+                let eased = t * t * (3 - 2 * t)
+                stops.append(
+                    .init(
+                        color: blended(colors[index], with: colors[index + 1], amount: eased),
+                        location: min(1, max(0, start + (end - start) * t))
+                    )
+                )
             }
-            stops.append(Gradient.Stop(color: color, location: holdEnd))
-            if blend > 0.001, index + 1 < sorted.count {
-                stops.append(Gradient.Stop(color: color.opacity(0.88), location: mid))
-                stops.append(Gradient.Stop(color: nextColor.opacity(0.92), location: bandEnd))
-            } else {
-                stops.append(Gradient.Stop(color: color, location: bandEnd))
-            }
-            cursor = bandEnd
         }
-        if let last = stops.last, last.location < 1 {
-            stops.append(Gradient.Stop(color: last.color, location: 1))
-        }
+        stops.append(.init(color: colors[colors.count - 1], location: 1))
 
         return LinearGradient(gradient: Gradient(stops: stops), startPoint: .bottom, endPoint: .top)
+    }
+
+    private static func blended(_ first: Color, with second: Color, amount: Double) -> Color {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        guard UIColor(first).getRed(&r1, green: &g1, blue: &b1, alpha: &a1),
+              UIColor(second).getRed(&r2, green: &g2, blue: &b2, alpha: &a2) else {
+            return amount < 0.5 ? first : second
+        }
+        let t = CGFloat(amount)
+        return Color(
+            red: Double(r1 + (r2 - r1) * t),
+            green: Double(g1 + (g2 - g1) * t),
+            blue: Double(b1 + (b2 - b1) * t),
+            opacity: Double(a1 + (a2 - a1) * t)
+        )
     }
 
     static func canonical(_ name: String) -> String {

@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- Spending chart bars on Balance and Reports have rounded tops and smooth category gradients that span each individual bar.
+
 - Calendar and Reports use the same compact Personal/Business filter, navy summary cards, backgrounds, and grouped lists as Bills and Balance.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
