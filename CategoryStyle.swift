@@ -125,12 +125,13 @@ enum CategoryStyle {
             return LinearGradient(colors: [Color.gray.opacity(0.3)], startPoint: .bottom, endPoint: .top)
         }
 
-        let sorted = positive.enumerated().sorted { lhs, rhs in
-            if lhs.element.amount == rhs.element.amount {
-                return lhs.offset < rhs.offset
-            }
-            return lhs.element.amount > rhs.element.amount
-        }.map(\.element)
+        // Use the same color order in every bar and across every time period.
+        let sorted = positive.sorted { lhs, rhs in
+            let left = chartColorOrder(for: lhs.name)
+            let right = chartColorOrder(for: rhs.name)
+            if left != right { return left < right }
+            return canonical(lhs.name) < canonical(rhs.name)
+        }
 
         if sorted.count == 1 {
             let base = color(for: sorted[0].name)
@@ -168,6 +169,16 @@ enum CategoryStyle {
         stops.append(.init(color: colors[colors.count - 1], location: 1))
 
         return LinearGradient(gradient: Gradient(stops: stops), startPoint: .bottom, endPoint: .top)
+    }
+
+    private static func chartColorOrder(for name: String) -> Double {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color(for: name)).getHue(
+            &hue, saturation: &saturation, brightness: &brightness, alpha: &alpha
+        ) else { return 3 }
+        if saturation < 0.2 { return 2 }
+        // Start with red, then orange, yellow, green, cyan, blue, purple, and pink.
+        return hue >= 0.96 ? Double(hue) - 1 : Double(hue)
     }
 
     private static func blended(_ first: Color, with second: Color, amount: Double) -> Color {
