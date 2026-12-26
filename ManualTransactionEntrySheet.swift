@@ -569,7 +569,7 @@ struct TransactionEditorSheet: View {
             category: category,
             feeAmount: fee > 0 ? fee : nil,
             isBusinessExpense: isBusinessExpense,
-            taxCategory: taxCategory.isEmpty ? nil : taxCategory,
+            taxCategory: taxCategory,
             receiptNote: receiptNote.isEmpty ? nil : receiptNote,
             salesTaxAmount: salesTax
         )
