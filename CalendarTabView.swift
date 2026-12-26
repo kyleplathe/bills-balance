@@ -11,6 +11,7 @@ struct CalendarTabView: View {
     @EnvironmentObject private var billViewModel: BillViewModel
     @EnvironmentObject private var paycheckViewModel: PaycheckViewModel
     @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var reportsViewModel: ReportsViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -259,6 +260,13 @@ struct CalendarTabView: View {
         isLandscape = newValue == .compact
     }
     
+    private var scopeChip: some View {
+        LedgerScopeChip(scope: Binding(
+            get: { reportsViewModel.ledgerScope },
+            set: { reportsViewModel.setLedgerScope($0) }
+        ))
+    }
+
     // MARK: - Header
     private var monthHeader: some View {
         HStack(spacing: 16) {
@@ -396,7 +404,14 @@ struct CalendarTabView: View {
     
     private var monthPaycheckOccurrences: [PaycheckOccurrence] {
         guard let interval = calendar.dateInterval(of: .month, for: currentMonth) else { return [] }
-        return paycheckViewModel.occurrences(in: interval)
+        return paycheckOccurrences(in: interval)
+    }
+
+    private func paycheckOccurrences(in interval: DateInterval) -> [PaycheckOccurrence] {
+        let scope = reportsViewModel.ledgerScope
+        return paycheckViewModel.occurrences(in: interval).filter { occurrence in
+            scope.matches(occurrence.paycheck.account?.accountScope)
+        }
     }
     
     private var billsByDay: [Date: BillDaySummary] {
@@ -464,7 +479,10 @@ struct CalendarTabView: View {
     }
 
     private func unpaidBills(for month: Date) -> [Bill] {
-        billViewModel.fetchAllBillsForMonth(month).filter { !$0.isPaid }
+        let scope = reportsViewModel.ledgerScope
+        return billViewModel.fetchAllBillsForMonth(month).filter {
+            !$0.isPaid && scope.matches($0.account?.accountScope)
+        }
     }
     
     private func totalAmount(of bills: [Bill]) -> Decimal {
@@ -564,8 +582,11 @@ struct CalendarTabView: View {
             }
         }
         
+        let scope = reportsViewModel.ledgerScope
         guard allowProjection else {
-            return occurrences.sorted { $0.date < $1.date }
+            return occurrences
+                .filter { scope.matches($0.bill.account?.accountScope) }
+                .sorted { $0.date < $1.date }
         }
         
         for bill in sourceBills {
@@ -603,7 +624,9 @@ struct CalendarTabView: View {
             }
         }
         
-        return occurrences.sorted { $0.date < $1.date }
+        return occurrences
+            .filter { scope.matches($0.bill.account?.accountScope) }
+            .sorted { $0.date < $1.date }
     }
     
     private func startOfMonth(for date: Date) -> Date {
@@ -631,7 +654,7 @@ struct CalendarTabView: View {
 
     private func incomeStats(for month: Date) -> Decimal {
         guard let interval = calendar.dateInterval(of: .month, for: month) else { return .zero }
-        return paycheckViewModel.occurrences(in: interval).reduce(Decimal.zero) { partial, occurrence in
+        return paycheckOccurrences(in: interval).reduce(Decimal.zero) { partial, occurrence in
             partial + (occurrence.paycheck.amount?.decimalValue ?? .zero)
         }
     }
@@ -641,7 +664,7 @@ struct CalendarTabView: View {
         let expenses = stats.unpaidTotal + stats.paidTotal + stats.projectedTotal
         return LivingMeansInsight.means(
             paycheckIncome: incomeStats(for: currentMonth),
-            trailingDeposits: accountViewModel.trailingIncomeDepositAmounts(),
+            trailingDeposits: accountViewModel.trailingIncomeDepositAmounts(scope: reportsViewModel.ledgerScope),
             expenses: expenses
         )
     }
@@ -719,6 +742,7 @@ struct CalendarTabView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     monthHeader
+                    scopeChip
                     insightSection
                     MonthCalendarView(currentMonth: currentMonth,
                                       selectedDate: selectedDate,
@@ -737,6 +761,16 @@ struct CalendarTabView: View {
     }
     
     private func landscapeCalendarLayout() -> some View {
+        VStack(spacing: 0) {
+            scopeChip
+                .controlSize(.small)
+                .frame(maxWidth: 260)
+                .padding(.top, 4)
+            landscapeCalendarGrid()
+        }
+    }
+
+    private func landscapeCalendarGrid() -> some View {
         let margin: CGFloat = 10
         
         return MonthCalendarView(currentMonth: currentMonth,
@@ -793,7 +827,7 @@ struct CalendarTabView: View {
             
             VStack(alignment: .leading, spacing: 0) {
                 // Toggle button for paid bills in landscape
-                HStack {
+                HStack(spacing: 12) {
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                             showPaidBillsInLandscape.toggle()
@@ -813,6 +847,9 @@ struct CalendarTabView: View {
                     }
                     .buttonStyle(.plain)
                     Spacer()
+                    scopeChip
+                        .controlSize(.small)
+                        .frame(maxWidth: 260)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)

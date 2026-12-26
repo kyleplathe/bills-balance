@@ -2,6 +2,52 @@ import CoreData
 import SwiftUI
 import UIKit
 
+struct CloudSyncStatusLabel: View {
+    @ObservedObject private var sync = CloudSyncService.shared
+
+    var body: some View {
+        if sync.email != nil {
+            TimelineView(.periodic(from: sync.lastSync ?? Date(timeIntervalSinceReferenceDate: 0), by: 60)) { context in
+                Text(statusText(at: max(context.date, Date())))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func statusText(at now: Date) -> String {
+        if sync.isWorking {
+            return "Syncing…"
+        }
+        if sync.lastError != nil {
+            return "Sync failed"
+        }
+        guard let lastSync = sync.lastSync else {
+            return "Not synced yet"
+        }
+
+        let elapsed = now.timeIntervalSince(lastSync)
+        if elapsed < 60 {
+            return "Synced just now"
+        }
+
+        var components = DateComponents()
+        if elapsed < 3600 {
+            components.minute = -Int(elapsed / 60)
+        } else if elapsed < 86400 {
+            components.hour = -Int(elapsed / 3600)
+        } else {
+            components.day = -Int(elapsed / 86400)
+        }
+
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.dateTimeStyle = .numeric
+        return "Synced \(formatter.localizedString(from: components))"
+    }
+}
+
 struct CloudSyncSettingsSection: View {
     @Environment(\.managedObjectContext) private var context
     @ObservedObject private var sync = CloudSyncService.shared

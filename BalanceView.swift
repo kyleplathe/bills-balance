@@ -60,6 +60,7 @@ struct BalanceView: View {
     private var balanceScroll: some View {
         ScrollView {
             VStack(spacing: 16) {
+                CloudSyncStatusLabel()
                 if accountViewModel.accounts.isEmpty {
                     emptyStateView
                 } else {

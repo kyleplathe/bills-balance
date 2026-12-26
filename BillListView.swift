@@ -19,6 +19,7 @@ private func formatUSD(_ value: Decimal) -> String? {
 struct BillListView: View {
     @EnvironmentObject private var billViewModel: BillViewModel
     @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var reportsViewModel: ReportsViewModel
     @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
     @EnvironmentObject private var notificationManager: NotificationManager
     @Environment(\.colorScheme) private var colorScheme
@@ -38,6 +39,7 @@ struct BillListView: View {
     @State private var lastShakeTime: Date = Date.distantPast
     @State private var animationGeometrySize: CGSize = UIScreen.main.bounds.size
     @State private var lastProgressState: (paid: Int, total: Int) = (0, 0)
+    @State private var lastProgressScope: LedgerScope?
     @State private var isComplete: Bool = false
     @State private var completionPulseScale: Double = 1.0
     @State private var completionShimmerOffset: Double = -1.0
@@ -388,6 +390,22 @@ struct BillListView: View {
         }
     }
     
+    private var scopeSection: some View {
+        Section {
+            LedgerScopeChip(scope: Binding(
+                get: { reportsViewModel.ledgerScope },
+                set: { reportsViewModel.setLedgerScope($0) }
+            ))
+            .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    private func matchesLedgerScope(_ bill: Bill) -> Bool {
+        reportsViewModel.ledgerScope.matches(bill.account?.accountScope)
+    }
+
     // MARK: - Monthly Summary
     private var summarySection: some View {
         Section {
@@ -542,6 +560,7 @@ struct BillListView: View {
                                 }
 
                                 lastProgressState = (currentMonthPaidCount, currentMonthBillCount)
+                                lastProgressScope = reportsViewModel.ledgerScope
                             }
                             .onChange(of: currentMonthPaidCount) { oldValue, newValue in
                                 checkProgressCompletion(oldPaid: oldValue, newPaid: newValue)
@@ -677,7 +696,9 @@ struct BillListView: View {
                 Text("No matches for \(query)")
                     .font(.headline)
             }
-            Text("Try searching by bill name, account, notes, or amount.")
+            Text(query.isEmpty && reportsViewModel.ledgerScope != .all
+                 ? "Choose All to see bills for both personal and business accounts."
+                 : "Try searching by bill name, account, notes, or amount.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -759,7 +780,7 @@ struct BillListView: View {
             // Get next month's date
             guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: now) else {
                 monthFilteredBills = currentMonthVisibleBills
-                return monthFilteredBills
+                return monthFilteredBills.filter { matchesLedgerScope($0) }
             }
             
             // Get bills for next month
@@ -796,6 +817,8 @@ struct BillListView: View {
             }
         }
         
+        monthFilteredBills = monthFilteredBills.filter { matchesLedgerScope($0) }
+
         // Then filter by search query if present
         let query = normalizedSearchText
         guard !query.isEmpty else { return monthFilteredBills }
@@ -830,7 +853,7 @@ struct BillListView: View {
         // Get ALL bills for current month, not just visible ones
         // This ensures paid bills that have been filtered out still count toward monthly stats
         let now = Date()
-        return billViewModel.fetchAllBillsForMonth(now)
+        return billViewModel.fetchAllBillsForMonth(now).filter { matchesLedgerScope($0) }
     }
     
     private var currentMonthTotalAmount: Double {
@@ -885,7 +908,7 @@ struct BillListView: View {
         return billViewModel.bills
             .filter { bill in
                 guard let dueDate = bill.dueDate else { return false }
-                return !bill.isPaid && dueDate >= startOfToday
+                return !bill.isPaid && dueDate >= startOfToday && matchesLedgerScope(bill)
             }
             .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
             .first
@@ -986,6 +1009,26 @@ struct BillListView: View {
     }
     
     private func checkProgressCompletion(oldPaid: Int, newPaid: Int) {
+        let scope = reportsViewModel.ledgerScope
+        if let previousScope = lastProgressScope, previousScope != scope {
+            // Changing the filter displays a different set of bills; it does not complete a payment.
+            lastProgressScope = scope
+            lastProgressState = (currentMonthPaidCount, currentMonthBillCount)
+            isComplete = monthPaidOff
+            celebrationToken += 1
+            celebrateCompletion = false
+            completionPulseScale = 1.0
+            completionShimmerOffset = -1.0
+            completionGlowRadius = 0
+            progressBarBounce = 1.0
+            completionFlashOpacity = 0
+            if monthPaidOff {
+                startCompletionAnimation(celebrating: false)
+            }
+            return
+        }
+        lastProgressScope = scope
+
         let nowComplete = currentMonthBillCount > 0 && currentMonthPaidCount == currentMonthBillCount
         let wasComplete = currentMonthBillCount > 0 && oldPaid == currentMonthBillCount
         
@@ -1083,6 +1126,8 @@ struct BillListView: View {
 
     private var billList: some View {
         List {
+            scopeSection
+
             if filterMonth == nil {
                 summarySection
             }

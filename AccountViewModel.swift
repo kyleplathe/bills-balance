@@ -561,7 +561,7 @@ class AccountViewModel: ObservableObject {
         }
     }
 
-    func trailingIncomeDepositAmounts(days: Int = 90, now: Date = Date(), calendar: Calendar = .current) -> [Decimal] {
+    func trailingIncomeDepositAmounts(days: Int = 90, now: Date = Date(), calendar: Calendar = .current, scope: LedgerScope = .all) -> [Decimal] {
         let startOfToday = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -days, to: startOfToday) else { return [] }
         let request = NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")
@@ -574,7 +574,8 @@ class AccountViewModel: ObservableObject {
         request.fetchBatchSize = 50
         let entries = (try? context.fetch(request)) ?? []
         return entries.compactMap { entry in
-            guard let account = entry.account, !account.isHiddenFlag, account.currencyCode == "USD" else { return nil }
+            guard let account = entry.account, !account.isHiddenFlag, account.currencyCode == "USD",
+                  scope.matches(account.accountScope) else { return nil }
             let usd = entry.usdAmountDecimal != 0 ? entry.usdAmountDecimal : entry.amountDecimal
             guard usd > 0 else { return nil }
             return usd
