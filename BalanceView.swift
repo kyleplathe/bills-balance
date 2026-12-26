@@ -17,7 +17,7 @@ private enum BalanceChipMetrics {
             amount = amountFont.lineHeight
         }
         let subtitle = UIFont.systemFont(ofSize: 13, weight: .regular).lineHeight
-        return title + 2 + amount + 2 + subtitle
+        return title + 4 + amount + 4 + subtitle
     }()
 }
 
@@ -62,12 +62,12 @@ struct BalanceView: View {
 
     private var balanceScroll: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 20) {
                 if accountViewModel.accounts.isEmpty {
                     CloudSyncStatusLabel()
                     emptyStateView
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 14) {
                         summaryGrid
                         if !cashChipAccounts.isEmpty {
                             accountsSection
@@ -78,15 +78,17 @@ struct BalanceView: View {
                         if cashChipAccounts.isEmpty {
                             CloudSyncStatusLabel(alignment: .trailing)
                         }
-                        LedgerScopeChip(scope: scopeBinding)
+                        LedgerScopeChip(scope: scopeBinding, compact: true)
+                            .padding(.top, 2)
                     }
                     recentTransactionsSection
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 16)
         }
+        .background(DashboardBackground())
         .refreshable {
             await CloudSyncService.shared.syncFromUser(
                 context: PersistenceController.shared.container.viewContext
@@ -306,38 +308,38 @@ struct BalanceView: View {
     }
 
     private var currentBalanceChip: some View {
-        ChipCard(verticalPadding: 10, horizontalPadding: 12) {
-            TabView(selection: $balanceChipPage) {
-                currentBalancePage
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .tag(0)
-                if !inScopeCreditAccounts.isEmpty {
-                    creditCardsPage
+        ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true, prominent: true) {
+            VStack(spacing: 8) {
+                TabView(selection: $balanceChipPage) {
+                    currentBalancePage
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(TapGesture().onEnded { openCreditCards() })
-                        .tag(1)
+                        .tag(0)
+                    if !inScopeCreditAccounts.isEmpty {
+                        creditCardsPage
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(TapGesture().onEnded { openCreditCards() })
+                            .tag(1)
+                    }
+                    netWorthPage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .tag(2)
                 }
-                netWorthPage
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .tag(2)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(height: BalanceChipMetrics.pageHeight)
+                balanceChipPageDots
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: BalanceChipMetrics.pageHeight)
-        }
-        .overlay(alignment: .bottom) {
-            balanceChipPageDots
         }
     }
 
     private var currentBalancePage: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Current Balance",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
 
             Button {
@@ -348,6 +350,7 @@ struct BalanceView: View {
                     maxSize: 26,
                     minSize: 13,
                     weight: .bold,
+                    color: .white,
                     design: .rounded
                 )
                 .contentTransition(.opacity)
@@ -360,7 +363,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -371,13 +374,13 @@ struct BalanceView: View {
     }
 
     private var creditCardsPage: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Credit Cards",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
 
             FittedChipLine(
@@ -385,6 +388,7 @@ struct BalanceView: View {
                 maxSize: 26,
                 minSize: 13,
                 weight: .bold,
+                color: .white,
                 design: .rounded
             )
             .contentTransition(.opacity)
@@ -395,7 +399,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -406,13 +410,13 @@ struct BalanceView: View {
     }
 
     private var netWorthPage: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Net Worth",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
 
             Button {
@@ -423,6 +427,7 @@ struct BalanceView: View {
                     maxSize: 26,
                     minSize: 13,
                     weight: .bold,
+                    color: .white,
                     design: .rounded
                 )
                 .contentTransition(.opacity)
@@ -435,7 +440,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .secondary
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -449,11 +454,10 @@ struct BalanceView: View {
         HStack(spacing: 5) {
             ForEach(balanceChipPageTags, id: \.self) { tag in
                 Circle()
-                    .fill(tag == balanceChipPage ? Color.primary : Color.secondary.opacity(0.3))
+                    .fill(tag == balanceChipPage ? Color.white : Color.white.opacity(0.35))
                     .frame(width: 5, height: 5)
             }
         }
-        .padding(.bottom, 4)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -462,8 +466,8 @@ struct BalanceView: View {
         Button {
             showingReports = true
         } label: {
-            ChipCard(verticalPadding: 10, horizontalPadding: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true) {
+                VStack(alignment: .leading, spacing: 4) {
                     FittedChipLine(
                         text: activityChipTitle,
                         maxSize: 13,
@@ -495,7 +499,7 @@ struct BalanceView: View {
     // MARK: - Accounts Section
     
     private var accountsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     accountsTitle
@@ -520,7 +524,7 @@ struct BalanceView: View {
             }
             accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
     }
 
     private var accountsTitle: some View {
@@ -547,7 +551,7 @@ struct BalanceView: View {
     }
 
     private var propertyAndLoansSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 HapticManager.shared.buttonTapped()
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
@@ -578,8 +582,11 @@ struct BalanceView: View {
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(propertyAndLoansExpanded ? 90 : 0))
                 }
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                .contentShape(Rectangle())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(DashboardCardBackground(cornerRadius: 16))
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
@@ -606,7 +613,7 @@ struct BalanceView: View {
 
     private var propertyAndLoansTitle: some View {
         Text("Property & Loans")
-            .font(.title3.weight(.semibold))
+            .font(.headline)
             .foregroundStyle(.primary)
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             .minimumScaleFactor(0.8)
@@ -705,22 +712,27 @@ struct BalanceView: View {
     // MARK: - Recent Transactions Section
     
     private var recentTransactionsSection: some View {
-        let transactions = recentTransactionRows
+        let transactions = recentTransactionRows.filter { $0.account != nil }
         return Group {
             if !transactions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("Recent")
                         .font(.title3.weight(.semibold))
                     
                     VStack(spacing: 0) {
-                        ForEach(Array(transactions), id: \.objectID) { entry in
+                        ForEach(Array(transactions.enumerated()), id: \.element.objectID) { index, entry in
                             if let account = entry.account {
+                                if index > 0 {
+                                    Divider()
+                                        .padding(.horizontal, 14)
+                                }
                                 TransactionRow(
                                     entry: entry,
                                     account: account,
                                     showsRunningBalance: false,
                                     showsAccountInSubtitle: true,
                                     showsReconcileControl: false,
+                                    comfortable: true,
                                     onReconcile: { entry in
                                         HapticManager.shared.buttonTapped()
                                         selectedRecentTransaction = entry
@@ -729,10 +741,12 @@ struct BalanceView: View {
                                     HapticManager.shared.buttonTapped()
                                     selectedRecentTransaction = entry
                                 }
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 11)
                             }
                         }
                     }
+                    .background(DashboardCardBackground())
                 }
             }
         }
@@ -1025,40 +1039,25 @@ private struct FittedChipLine: View {
 }
 
 private struct ChipCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     var verticalPadding: CGFloat = 16
     var horizontalPadding: CGFloat = 16
     var fillHeight: Bool = false
+    var prominent: Bool = false
     @ViewBuilder let content: Content
     
     var body: some View {
-        // Match bills page styling exactly
-        let backgroundColor: Color = colorScheme == .dark 
-            ? Color.black.opacity(0.82) 
-            : Color(.secondarySystemBackground)
-        let borderColor: Color = colorScheme == .dark 
-            ? Color.white.opacity(0.08) 
-            : Color.black.opacity(0.06)
-        
         content
             .padding(.vertical, verticalPadding)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-            .background(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(backgroundColor)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(borderColor)
-                        )
-            )
+            .background(DashboardCardBackground(prominent: prominent))
     }
 }
 
 // MARK: - Account Chip Card
 
 private enum AccountChipLayout {
-    static let height: CGFloat = 72
+    static let height: CGFloat = 84
     static let spacing: CGFloat = 12
     static func height(for count: Int) -> CGFloat {
         count > 2 ? height * 2 + spacing : height
@@ -1107,7 +1106,7 @@ private struct AccountChipCard: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 5) {
                 FittedChipLine(
                     text: displayedBalance,
                     maxSize: 24,
@@ -1123,7 +1122,7 @@ private struct AccountChipCard: View {
                         text: account.name ?? "Account",
                         maxSize: 13,
                         minSize: 10,
-                        weight: .regular,
+                        weight: .medium,
                         color: .white.opacity(0.9)
                     )
                     if account.isHiddenFlag {
@@ -1133,15 +1132,26 @@ private struct AccountChipCard: View {
                     }
                 }
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(accountGradient)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.30), .white.opacity(0.06)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+                    }
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AccountCardButtonStyle())
         .frame(height: AccountChipLayout.height)
         .opacity(account.isHiddenFlag ? 0.7 : 1)
         .accessibilityElement(children: .combine)
@@ -1161,16 +1171,13 @@ private struct AccountChipCard: View {
     }
 
     private var accountGradient: LinearGradient {
-        let baseBlue = Color.blue
-        let darkerBlue = Color(red: 0.0, green: 0.4, blue: 0.8)
-        let hash = abs((account.name ?? "").hashValue)
-        let variation = Double(hash % 20) / 100.0
+        let variation = Double((account.name ?? "").unicodeScalars.reduce(0) { $0 + Int($1.value) } % 20) / 100.0
 
         return LinearGradient(
-            gradient: Gradient(colors: [
-                baseBlue.opacity(1.0 - variation),
-                darkerBlue.opacity(0.9 + variation)
-            ]),
+            colors: [
+                Color(red: 0.08, green: 0.40 - variation * 0.25, blue: 0.80 - variation * 0.20),
+                Color(red: 0.05, green: 0.23, blue: 0.53)
+            ],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -1178,6 +1185,17 @@ private struct AccountChipCard: View {
 
     private func formatUSD(_ balance: Decimal) -> String {
         AccountChipMoney.usd.string(from: balance as NSDecimalNumber) ?? "$\(balance)"
+    }
+}
+
+private struct AccountCardButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 

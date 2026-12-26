@@ -351,7 +351,7 @@ struct CompactWalletStackedCategoryBarChart: View {
         return (totalAmount as NSDecimalNumber).doubleValue
     }
 
-    private let chartHeight: CGFloat = 36
+    private let chartHeight: CGFloat = 40
     private let barWidth: CGFloat = 7
     private var endInset: CGFloat { period == .year ? 2 : 6 }
 
@@ -1518,8 +1518,10 @@ struct CategorizeImportsView: View {
 
 struct LedgerScopeChip: View {
     @Binding var scope: LedgerScope
+    var compact: Bool = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    var body: some View {
+    private var picker: some View {
         Picker("Books", selection: $scope) {
             ForEach(LedgerScope.allCases) { item in
                 Text(item.title).tag(item)
@@ -1527,6 +1529,17 @@ struct LedgerScopeChip: View {
         }
         .pickerStyle(.segmented)
         .accessibilityLabel("Personal or business")
+    }
+
+    var body: some View {
+        if compact && !dynamicTypeSize.isAccessibilitySize {
+            picker
+                .controlSize(.small)
+                .frame(maxWidth: 252)
+                .frame(maxWidth: .infinity, alignment: .center)
+        } else {
+            picker
+        }
     }
 }
 

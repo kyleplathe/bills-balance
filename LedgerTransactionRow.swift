@@ -16,6 +16,7 @@ struct TransactionRow: View {
     var showsRunningBalance: Bool = true
     var showsAccountInSubtitle: Bool = false
     var showsReconcileControl: Bool = true
+    var comfortable: Bool = false
     let onReconcile: (LedgerEntry) -> Void
     let onTap: () -> Void
     
@@ -164,7 +165,7 @@ struct TransactionRow: View {
     }
     
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: comfortable ? 10 : 16) {
             if showsReconcileControl {
                 Button {
                     if account.currencyCode == "BTC" && !entry.isReconciledFlag && entry.btcAmountDecimal == 0 {
@@ -193,28 +194,28 @@ struct TransactionRow: View {
                 .accessibilityLabel(entry.isReconciledFlag ? "Mark uncleared" : "Mark cleared")
             }
             
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: comfortable ? 4 : 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(displayTitle)
-                        .font(.subheadline.weight(.medium))
+                        .font(comfortable ? .body.weight(.medium) : .subheadline.weight(.medium))
                         .foregroundColor(.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     
                     if !entry.isReconciledFlag {
                         Text("PENDING")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(.orange, in: Capsule())
+                            .font(.system(size: comfortable ? 9 : 8, weight: .bold))
+                            .foregroundStyle(comfortable ? Color.primary : Color.white)
+                            .padding(.horizontal, comfortable ? 6 : 4)
+                            .padding(.vertical, comfortable ? 2 : 1)
+                            .background(comfortable ? Color.orange.opacity(0.18) : Color.orange, in: Capsule())
                             .fixedSize()
                     }
                 }
                 
                 if let subtitleText {
                     Text(subtitleText)
-                        .font(.caption2)
+                        .font(comfortable ? .caption : .caption2)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -226,7 +227,7 @@ struct TransactionRow: View {
             
             VStack(alignment: .trailing, spacing: 1) {
                 Text((entry.isCredit ? "+ " : "- ") + formattedAmount)
-                    .font(.subheadline.weight(.semibold))
+                    .font(comfortable ? .system(.body, design: .rounded, weight: .semibold) : .subheadline.weight(.semibold))
                     .foregroundColor(entry.isCredit ? .green : .red)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
