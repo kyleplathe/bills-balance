@@ -38,6 +38,10 @@ struct TaxExpenseReportView: View {
                 ProgressView("Loading…")
             }
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(14)
+        .scrollContentBackground(.hidden)
+        .background(DashboardBackground())
         .navigationTitle("Tax Expense Report")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

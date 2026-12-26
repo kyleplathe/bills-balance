@@ -20,7 +20,7 @@ struct UsdBtcBacktestView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(DashboardBackground())
         .navigationTitle("Bitcoin Deflation")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -197,12 +197,7 @@ struct UsdBtcBacktestView: View {
     }
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(Color(.systemBackground))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.primary.opacity(0.06))
-            )
+        DashboardCardBackground()
     }
 
     private func shareButton(for report: UsdBtcReportData) -> some View {

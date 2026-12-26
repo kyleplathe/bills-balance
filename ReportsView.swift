@@ -49,7 +49,7 @@ struct ReportsView: View {
 
     var body: some View {
         periodPager
-        .background(Color(.systemGroupedBackground))
+        .background(DashboardBackground())
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -261,11 +261,13 @@ struct ReportsView: View {
         fallbackTitle: String
     ) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(snapshot?.title ?? fallbackTitle)
-                    .font(.system(size: 34, weight: .bold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                LedgerScopeChip(scope: scopeBinding)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(snapshot?.title ?? fallbackTitle)
+                        .font(.title.weight(.bold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    LedgerScopeChip(scope: scopeBinding, compact: true)
+                }
 
                 if let snapshot {
                     if snapshot.hasActivity {
@@ -283,6 +285,7 @@ struct ReportsView: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.top, 8)
             .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
@@ -298,13 +301,14 @@ struct ReportsView: View {
         VStack(spacing: 12) {
             Image(systemName: "chart.bar.doc.horizontal")
                 .font(.system(size: 44))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.action)
             Text("No data for this period")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
+        .background(DashboardCardBackground())
     }
 
     @ViewBuilder

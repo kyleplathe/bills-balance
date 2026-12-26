@@ -19,10 +19,7 @@ struct DayDetailCard: View {
     }
     
     var body: some View {
-        let background: Color = colorScheme == .dark ? Color.black.opacity(0.85) : Color(.systemBackground)
-        let border: Color = colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
-        
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(headerFormatter.string(from: selectedDate))
                 .font(.headline)
             
@@ -45,17 +42,9 @@ struct DayDetailCard: View {
                 }
             }
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(background)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(border)
-                )
-        )
+        .background(DashboardCardBackground())
     }
 }
 
@@ -132,7 +121,7 @@ struct DayDetailDrawer: View {
                 .contentShape(Rectangle())
                 .gesture(dragGesture)
             
-            VStack(spacing: compact ? 8 : 16) {
+            VStack(spacing: compact ? 8 : 12) {
                 if !compact {
                     addActionsRow
                 }
@@ -140,7 +129,7 @@ struct DayDetailDrawer: View {
                 if bills.isEmpty && paychecks.isEmpty {
                     emptyDayState
                 } else {
-                    VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+                    VStack(alignment: .leading, spacing: compact ? 6 : 10) {
                         ForEach(bills) { occurrence in
                             drawerBillRow(occurrence)
                         }
@@ -211,8 +200,8 @@ struct DayDetailDrawer: View {
                     Spacer()
                 }
             }
-            .font(compact ? .body.weight(.semibold) : .caption.weight(.semibold))
-            .foregroundColor(.accentColor)
+            .font(compact ? .body.weight(.semibold) : .subheadline.weight(.semibold))
+            .foregroundColor(Brand.action)
         }
     }
     
@@ -249,7 +238,7 @@ struct DayDetailDrawer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: rowCorner, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color.primary.opacity(0.045))
             )
             .contentShape(Rectangle())
             .onTapGesture {
@@ -272,7 +261,7 @@ struct DayDetailDrawer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: rowCorner, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color.primary.opacity(0.045))
             )
             .contentShape(Rectangle())
     }
@@ -326,7 +315,6 @@ struct CalendarInsight {
     let title: String
     let billCount: Int
     let amount: Decimal
-    let tint: Color
     
     var billCountLabel: String {
         billCount == 1 ? "1 bill" : "\(billCount) bills"
@@ -337,17 +325,17 @@ struct CalendarInsightGrid: View {
     let insights: [CalendarInsight]
     let currencyCode: String
     
-    private var columns: [GridItem] {
-        [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-    }
-    
     var body: some View {
-        if insights.isEmpty {
-            EmptyView()
-        } else {
-            LazyVGrid(columns: insights.count == 1 ? [GridItem(.flexible())] : columns, spacing: 8) {
-                ForEach(Array(insights.enumerated()), id: \.offset) { item in
-                    CalendarInsightCard(insight: item.element, currencyCode: currencyCode)
+        if !insights.isEmpty {
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow(alignment: .top) {
+                    ForEach(Array(insights.enumerated()), id: \.offset) { item in
+                        CalendarInsightCard(
+                            insight: item.element,
+                            currencyCode: currencyCode,
+                            prominent: item.offset == 0
+                        )
+                    }
                 }
             }
         }
@@ -357,31 +345,27 @@ struct CalendarInsightGrid: View {
 struct CalendarInsightCard: View {
     let insight: CalendarInsight
     let currencyCode: String
+    var prominent: Bool = false
     
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(insight.title.uppercased())
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Text(insight.billCountLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(insight.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(prominent ? Color.white.opacity(0.78) : Color.secondary)
             Text(insight.amount, format: .currency(code: currencyCode))
-                .font(.headline.weight(.semibold))
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(prominent ? Color.white : Color.primary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.5)
+            Text(insight.billCountLabel)
+                .font(.system(size: 13))
+                .foregroundStyle(prominent ? Color.white.opacity(0.78) : Color.secondary)
+                .lineLimit(1)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(insight.tint.opacity(0.12))
-        )
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(DashboardCardBackground(prominent: prominent))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -444,7 +428,7 @@ struct MonthBillList: View {
     
     var body: some View {
         ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 if dayOccurrences.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "doc.text.magnifyingglass")
@@ -464,7 +448,7 @@ struct MonthBillList: View {
                     }
                 }
             }
-            .padding(.vertical, 20)
+            .padding(.vertical, 12)
             .padding(.horizontal, 12)
         }
     }
@@ -481,15 +465,12 @@ struct MonthBillList: View {
             paycheckSection(paychecks: data.paychecks)
             billSection(bills: data.bills)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
-        )
+        .padding(12)
+        .background(DashboardCardBackground())
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: isSelected ? 2 : 0)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(isSelected ? Brand.action : Color.clear, lineWidth: 1.5)
+                .allowsHitTesting(false)
         )
         .contentShape(Rectangle())
         .onTapGesture { onSelect(date) }
@@ -509,7 +490,7 @@ struct MonthBillList: View {
             Spacer()
             if net != .zero {
                 Text(net, format: .currency(code: currencyCode))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
                     .foregroundColor(net >= 0 ? .green : .primary)
             }
         }
@@ -585,7 +566,7 @@ struct MonthBillList: View {
                         .padding(.vertical, 10)
                         .background(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color(.secondarySystemBackground))
+                                .fill(Color.primary.opacity(0.045))
                         )
                 }
             }
@@ -605,7 +586,7 @@ struct MonthBillList: View {
                         .padding(.vertical, 10)
                         .background(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color(.secondarySystemBackground))
+                                .fill(Color.primary.opacity(0.045))
                         )
                 }
             }
@@ -631,10 +612,10 @@ struct BillDueRow: View {
     var body: some View {
         let bill = occurrence.bill
         HStack {
-            VStack(alignment: .leading, spacing: compact ? 2 : 6) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 3) {
                 HStack(spacing: 8) {
                     Text(bill.name ?? "Bill")
-                        .font(compact ? .subheadline.weight(.semibold) : .headline)
+                        .font(compact ? .subheadline.weight(.semibold) : .body.weight(.medium))
                     statusBadge
                 }
                 
@@ -657,7 +638,7 @@ struct BillDueRow: View {
             Spacer()
             if let amountDecimal = bill.amount?.decimalValue {
                 Text(amountDecimal, format: .currency(code: currencyCode))
-                    .fontWeight(.semibold)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundColor(amountColor)
             }
         }
@@ -751,10 +732,10 @@ struct PaycheckRow: View {
         let isPending = hasPendingTransaction
         
         HStack(spacing: compact ? 8 : 12) {
-            VStack(alignment: .leading, spacing: compact ? 2 : 6) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 3) {
                 HStack(spacing: 8) {
                     Text(paycheck.name ?? "Income")
-                        .font(compact ? .subheadline.weight(.semibold) : .headline)
+                        .font(compact ? .subheadline.weight(.semibold) : .body.weight(.medium))
                     statusBadge(isPending: isPending)
                 }
                 if let accountName = paycheck.account?.name, !accountName.isEmpty {
@@ -772,7 +753,7 @@ struct PaycheckRow: View {
             HStack(spacing: 12) {
                 if let amountDecimal = paycheck.amount?.decimalValue {
                     Text(amountDecimal, format: .currency(code: currencyCode))
-                        .fontWeight(.semibold)
+                        .font(.system(.body, design: .rounded, weight: .semibold))
                         .foregroundColor(.green)
                 }
                 

@@ -49,6 +49,7 @@ struct WalletActivityBar: View {
     var appeared: Bool = true
     var delay: Double = 0
     var showsTrack: Bool = false
+    var onDark: Bool = false
 
     private var fill: LinearGradient {
         if categories.contains(where: { $0.amount > 0 }) {
@@ -66,7 +67,7 @@ struct WalletActivityBar: View {
         ZStack(alignment: .bottom) {
             if showsTrack || isPlaceholder {
                 shape
-                    .fill(Color.secondary.opacity(0.18))
+                    .fill(onDark ? Color.white.opacity(0.22) : Color.secondary.opacity(0.18))
                     .frame(
                         width: width,
                         height: showsTrack ? displayedTrackHeight : displayedHeight
@@ -88,7 +89,6 @@ struct WalletActivityBar: View {
 }
 
 struct WalletTotalSpendingAppleCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var reportsViewModel: ReportsViewModel
     @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
     let expenses: Decimal
@@ -140,29 +140,29 @@ struct WalletTotalSpendingAppleCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Total Spending")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
                 HStack(alignment: .center, spacing: 8) {
                     Text(ActivityMoneyFormat.string(usd: expenses, bitcoin: bitcoinPriceService))
                         .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.white)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     if let arrowIcon {
                         Image(systemName: arrowIcon)
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Color(.systemBackground))
+                            .foregroundStyle(Color.white)
                             .padding(6)
-                            .background(Circle().fill(Color.primary))
+                            .background(Circle().fill(Color.white.opacity(0.16)))
                     }
                 }
                 if let comparisonText {
                     Text(comparisonText)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -174,25 +174,13 @@ struct WalletTotalSpendingAppleCard: View {
                 anchorDate: anchorDate
             )
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(activitySnapshotChrome)
     }
 
     private var activitySnapshotChrome: some View {
-        let backgroundColor: Color = colorScheme == .dark
-            ? Color.black.opacity(0.82)
-            : Color(.secondarySystemBackground)
-        let borderColor: Color = colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.06)
-        return RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(backgroundColor)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(borderColor)
-            )
+        DashboardCardBackground(prominent: true)
     }
 }
 
@@ -273,7 +261,7 @@ struct WalletStackedCategoryBarChart: View {
                         ForEach(Array(ticks.reversed().enumerated()), id: \.offset) { index, _ in
                             if index > 0 { Spacer(minLength: 0) }
                             Rectangle()
-                                .fill(Color.secondary.opacity(0.2))
+                                .fill(Color.white.opacity(0.22))
                                 .frame(height: 0.5)
                         }
                     }
@@ -288,7 +276,8 @@ struct WalletStackedCategoryBarChart: View {
                                 categories: periodData.categories,
                                 isPlaceholder: total <= 0,
                                 appeared: appeared,
-                                delay: Double(index) * 0.03
+                                delay: Double(index) * 0.03,
+                                onDark: true
                             )
                             .frame(maxWidth: .infinity)
                         }
@@ -300,7 +289,7 @@ struct WalletStackedCategoryBarChart: View {
                     ForEach(Array(categoryBreakdown.enumerated()), id: \.offset) { index, periodData in
                         Text(xAxisLabel(for: periodData))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.white.opacity(0.78))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
@@ -315,7 +304,7 @@ struct WalletStackedCategoryBarChart: View {
                     if index > 0 { Spacer(minLength: 0) }
                     Text(formatAmount(tick))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.78))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -413,14 +402,7 @@ struct WalletIncomeFeesRows: View {
                 )
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(.systemBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06))
-                )
-        )
+        .background(DashboardCardBackground())
     }
 }
 
@@ -430,7 +412,7 @@ struct SalesTaxPaidCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Sales tax paid")
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
             amountRow("Personal", summary.personal)
             amountRow("Business", summary.business)
             if !summary.resaleFlags.isEmpty {
@@ -458,14 +440,7 @@ struct SalesTaxPaidCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(.systemBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06))
-                )
-        )
+        .background(DashboardCardBackground())
         .accessibilityElement(children: .combine)
     }
 
@@ -502,9 +477,8 @@ struct WalletSummaryRow: View {
                     .foregroundStyle(.primary)
                 Spacer()
                 Text(ActivityMoneyFormat.string(usd: amount, bitcoin: bitcoinPriceService))
-                    .font(.body.weight(.medium))
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .monospacedDigit()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
@@ -540,9 +514,8 @@ struct CreditCardSpendingRow: View {
                 .foregroundStyle(.primary)
             Spacer()
             Text(ActivityMoneyFormat.string(usd: amount, bitcoin: bitcoinPriceService))
-                .font(.body.weight(.medium))
+                .font(.system(.body, design: .rounded, weight: .semibold))
                 .foregroundStyle(.primary)
-                .monospacedDigit()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -608,7 +581,7 @@ struct WalletCategorySection: View {
         VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Category")
-                        .font(.headline.weight(.semibold))
+                        .font(.title3.weight(.semibold))
                     Spacer()
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
@@ -749,7 +722,7 @@ struct WalletCategorySection: View {
                                             .lineLimit(1)
                                         Spacer(minLength: 8)
                                         Text(ActivityMoneyFormat.string(usd: item.amount, bitcoin: bitcoinPriceService))
-                                            .font(.body.weight(.medium))
+                                            .font(.system(.body, design: .rounded, weight: .semibold))
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                             .layoutPriority(1)
@@ -809,15 +782,8 @@ struct WalletCategorySection: View {
             }
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(.systemBackground))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(Color.primary.opacity(0.06))
-                    )
-            )
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(DashboardCardBackground())
             .confirmationDialog(
                 "Remove Category",
                 isPresented: Binding(
@@ -880,7 +846,7 @@ struct WalletCategorySection: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(ActivityMoneyFormat.string(usd: group.amount, bitcoin: bitcoinPriceService))
-                        .font(.body.weight(.medium))
+                        .font(.system(.body, design: .rounded, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -1148,9 +1114,14 @@ struct CategoryTransactionsView: View {
                                 showLedgerDeleteAlert = true
                             }
                         )
+                        .padding(.vertical, 4)
+                        .listRowBackground(Color(.secondarySystemGroupedBackground))
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(DashboardBackground())
             .navigationTitle(category)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -1262,7 +1233,7 @@ struct CategoryTransactionRow: View {
     private var rowButton: some View {
         Button(action: onEdit) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title ?? "Untitled")
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
@@ -1277,7 +1248,7 @@ struct CategoryTransactionRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(ActivityMoneyFormat.string(usd: abs(usdAmount), bitcoin: bitcoinPriceService))
-                    .font(.body.weight(.semibold))
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(amountColor)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1616,10 +1587,7 @@ struct CreditCardMonthCards: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(.systemBackground))
-            )
+            .background(DashboardCardBackground())
         }
     }
 
