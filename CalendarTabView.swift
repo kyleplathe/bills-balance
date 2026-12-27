@@ -151,7 +151,7 @@ struct CalendarTabView: View {
                 }
             }
         } label: {
-            Image(systemName: "plus.circle")
+            Image(systemName: "plus.circle.fill")
                 .font(.title2)
         }
         .transaction { transaction in
@@ -266,7 +266,7 @@ struct CalendarTabView: View {
         LedgerScopeChip(scope: Binding(
             get: { reportsViewModel.ledgerScope },
             set: { reportsViewModel.setLedgerScope($0) }
-        ))
+        ), compact: true)
     }
 
     // MARK: - Header
@@ -322,14 +322,18 @@ struct CalendarTabView: View {
     
     private func monthChevronLabel(systemName: String, circleSize: CGFloat, chevronSize: CGFloat) -> some View {
         Circle()
-            .fill(Color(.secondarySystemBackground))
+            .fill(Color(.secondarySystemGroupedBackground))
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            }
             .overlay(
                 Image(systemName: systemName)
                     .font(.system(size: chevronSize, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Brand.action)
             )
             .frame(width: circleSize, height: circleSize)
-            .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 3)
+            .shadow(color: Brand.navy.opacity(colorScheme == .dark ? 0 : 0.06), radius: 6, x: 0, y: 2)
     }
     
     private func jumpToToday() {
@@ -381,7 +385,8 @@ struct CalendarTabView: View {
             if abs(means.percentage) < 0.05 { return .secondary }
             return means.isBelow ? .green : .orange
         }()
-        return (LivingMeansInsight.meansLine(means), color)
+        let style: LivingMeansInsight.CopyStyle = reportsViewModel.ledgerScope == .business ? .netMargin : .livingMeans
+        return (LivingMeansInsight.meansLine(means, style: style), color)
     }
     
     private var insights: [CalendarInsight] {
@@ -390,12 +395,10 @@ struct CalendarTabView: View {
         return [
             CalendarInsight(title: "Remaining",
                             billCount: remainingBills.count,
-                            amount: totalAmount(of: remainingBills),
-                            tint: .accentColor),
+                            amount: totalAmount(of: remainingBills)),
             CalendarInsight(title: "Next 7 days",
                             billCount: upcomingBills.count,
-                            amount: totalAmount(of: upcomingBills),
-                            tint: .orange)
+                            amount: totalAmount(of: upcomingBills))
         ]
     }
     
@@ -733,7 +736,7 @@ struct CalendarTabView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(DashboardBackground())
     }
     
     @ViewBuilder
@@ -742,7 +745,7 @@ struct CalendarTabView: View {
             landscapeCalendarLayout()
         } else {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     monthHeader
                     scopeChip
                     insightSection
@@ -755,7 +758,7 @@ struct CalendarTabView: View {
                     }
                     livingMeansView
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, showDayDrawer ? 260 : 20)
             }
@@ -881,7 +884,7 @@ struct CalendarTabView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .padding(.top, 8) // Reduced top padding for landscape
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.bottom, showDayDrawer ? 260 : 40)
     }
     
@@ -934,14 +937,11 @@ private struct MonthCalendarView: View {
     }
     
     var body: some View {
-        let background: Color = colorScheme == .dark ? Color.black.opacity(0.9) : Color(.systemBackground)
-        let border: Color = colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
-        
-        VStack(spacing: compact ? 8 : 12) {
+        VStack(spacing: compact ? 8 : 10) {
             HStack {
                 ForEach(orderedWeekdaySymbols, id: \.self) { symbol in
                     Text(symbol)
-                        .font(compact ? .caption2.weight(.medium) : .caption2)
+                        .font(.caption2.weight(.semibold))
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity)
                 }
@@ -960,24 +960,17 @@ private struct MonthCalendarView: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
-                LazyVGrid(columns: columns, spacing: 8) {
+                LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(monthDays, id: \.self) { date in
                         dayCell(for: date)
                     }
                 }
             }
         }
-        .padding(.top, compact ? 12 : 18)
-        .padding(.bottom, compact ? 10 : 8)
-        .padding(.horizontal, compact ? 14 : 16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(background)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(border)
-                )
-        )
+        .padding(.top, compact ? 12 : 16)
+        .padding(.bottom, compact ? 10 : 12)
+        .padding(.horizontal, compact ? 14 : 12)
+        .background(DashboardCardBackground())
     }
     
     private func dayCell(for date: Date) -> some View {
@@ -1013,7 +1006,7 @@ private struct MonthCalendarDayCell: View {
         Button(action: action) {
             VStack(spacing: compact ? 3 : 6) {
                     Text(date, format: .dateTime.day())
-                        .font(.system(size: compact ? 15 : 16, weight: isSelected ? .semibold : .regular))
+                        .font(.system(size: compact ? 15 : 16, weight: isSelected || isToday ? .semibold : .regular, design: .rounded))
                         .foregroundColor(textColor)
                     
                 if let summary, summary.total > 0 {
@@ -1038,7 +1031,7 @@ private struct MonthCalendarDayCell: View {
             return .white
         }
         if isCurrentMonth {
-            return isToday ? .accentColor : .primary
+            return isToday ? Brand.action : .primary
         } else {
             return .secondary.opacity(0.4)
         }
@@ -1048,11 +1041,24 @@ private struct MonthCalendarDayCell: View {
     private var backgroundShape: some View {
         if isSelected {
             RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous)
-                .fill(Color.accentColor)
-                .shadow(color: Color.accentColor.opacity(compact ? 0.2 : 0.3), radius: compact ? 4 : 8, x: 0, y: compact ? 2 : 4)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 25 / 255, green: 91 / 255, blue: 166 / 255),
+                            Brand.navy
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.28 : 0.12), lineWidth: 1)
+                }
+                .shadow(color: Brand.navy.opacity(compact ? 0.2 : 0.25), radius: compact ? 4 : 6, x: 0, y: compact ? 2 : 3)
         } else if isToday {
             RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous)
-                .stroke(Color.accentColor, lineWidth: 1.5)
+                .stroke(Brand.action, lineWidth: 1.5)
         } else {
             RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous)
                 .fill(Color.clear)
@@ -1067,6 +1073,11 @@ private struct MonthCalendarDayCell: View {
     }
     
     private func summaryColor(_ summary: BillDaySummary) -> Color {
+        if isSelected {
+            if summary.actualUnpaid > 0 { return Brand.sky }
+            if summary.projected > 0 { return Brand.sky.opacity(0.65) }
+            return Brand.mint
+        }
         if summary.actualUnpaid > 0 {
             return .accentColor
         }

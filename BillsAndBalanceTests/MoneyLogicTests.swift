@@ -2591,6 +2591,23 @@ final class LivingMeansInsightTests: XCTestCase {
         XCTAssertEqual(means?.isBelow, true)
         XCTAssertEqual(means?.percentage, 25)
         XCTAssertTrue(LivingMeansInsight.meansLine(means!).contains("below your means"))
+        XCTAssertEqual(
+            LivingMeansInsight.meansLine(means!, style: .netMargin),
+            "This month you’re operating at 25% net margin"
+        )
+    }
+
+    func testBusinessNetMarginIsNegativeWhenExpensesExceedIncome() {
+        let means = LivingMeansInsight.means(
+            paycheckIncome: 4000,
+            trailingDeposits: [],
+            expenses: 5000
+        )
+        XCTAssertEqual(means?.isBelow, false)
+        XCTAssertEqual(
+            LivingMeansInsight.meansLine(means!, style: .netMargin),
+            "This month you’re operating at -25% net margin"
+        )
     }
 
     func testTrailingDepositsWhenPaychecksAreZero() {

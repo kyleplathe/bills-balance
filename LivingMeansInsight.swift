@@ -7,6 +7,11 @@ enum LivingMeansInsight {
         case trailingDeposits
     }
 
+    enum CopyStyle: Equatable {
+        case livingMeans
+        case netMargin
+    }
+
     struct Means: Equatable {
         var percentage: Decimal
         var isBelow: Bool
@@ -62,16 +67,20 @@ enum LivingMeansInsight {
         return Means(percentage: trailing.percentage, isBelow: trailing.isBelow, source: .trailingDeposits)
     }
 
-    static func meansLine(_ means: Means) -> String {
+    static func meansLine(_ means: Means, style: CopyStyle = .livingMeans) -> String {
         var absPercentage = abs(means.percentage)
         var rounded = Decimal()
         NSDecimalRound(&rounded, &absPercentage, 1, .plain)
 
         if rounded == 0 {
-            switch means.source {
-            case .paycheck:
+            switch (style, means.source) {
+            case (.netMargin, .paycheck):
+                return "This month you’re operating at 0% net margin"
+            case (.netMargin, .trailingDeposits):
+                return "Based on the last 3 months of deposits, this month you’re operating at 0% net margin"
+            case (.livingMeans, .paycheck):
                 return "You’re breaking even this month"
-            case .trailingDeposits:
+            case (.livingMeans, .trailingDeposits):
                 return "Based on the last 3 months of deposits, this month you’re breaking even"
             }
         }
@@ -81,6 +90,18 @@ enum LivingMeansInsight {
         formatter.maximumFractionDigits = 1
         formatter.minimumFractionDigits = 0
         let percentageString = formatter.string(from: NSDecimalNumber(decimal: rounded)) ?? "0"
+
+        if style == .netMargin {
+            let signedPercentage = means.isBelow ? rounded : -rounded
+            let signedString = formatter.string(from: NSDecimalNumber(decimal: signedPercentage)) ?? percentageString
+            switch means.source {
+            case .paycheck:
+                return "This month you’re operating at \(signedString)% net margin"
+            case .trailingDeposits:
+                return "Based on the last 3 months of deposits, this month you’re operating at \(signedString)% net margin"
+            }
+        }
+
         let relation = means.isBelow ? "below" : "above"
 
         switch means.source {
