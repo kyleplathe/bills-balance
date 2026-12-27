@@ -8,7 +8,7 @@
 
 ## Unreleased
 
-- Scrolling no longer draws a bar behind the floating top toolbar. The glass title and buttons stay, and the page background shows through.
+- Bills, Balance, and Calendar show the page title in a leading glass pill, so scrolling no longer collapses it into a full-width header bar.
 
 - The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.
 

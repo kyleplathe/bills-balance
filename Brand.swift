@@ -103,6 +103,50 @@ extension View {
             self
         }
     }
+
+    /// Keep the page name for accessibility, and draw it as a leading toolbar pill instead of a collapsing header.
+    @ViewBuilder
+    func floatingPageTitle(_ title: String) -> some View {
+        if #available(iOS 18.0, *) {
+            self
+                .navigationTitle(title)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar(removing: .title)
+        } else {
+            self
+                .navigationTitle("")
+                .toolbarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+struct DashboardPageTitle: ToolbarContent {
+    let title: String
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            titleLabel
+        }
+    }
+
+    @ViewBuilder
+    private var titleLabel: some View {
+        let label = Text(title)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .accessibilityAddTraits(.isHeader)
+
+        if #available(iOS 26.0, *) {
+            label.glassEffect(.regular, in: .capsule)
+        } else {
+            label
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
 }
 
 struct DashboardCardBackground: View {

@@ -184,6 +184,7 @@ struct BillListView: View {
     
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        DashboardPageTitle(title: "Bills")
         ToolbarItemGroup(placement: .navigationBarTrailing) {
             addBillButton
             searchButton
@@ -285,8 +286,7 @@ struct BillListView: View {
         NavigationStack {
             mainContent
                 .hideTopScrollEdgeEffect()
-                .navigationTitle("Bills")
-                .toolbarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .inlineLarge)
+                .floatingPageTitle("Bills")
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if isSearchPresented {
                         liquidGlassSearchBar

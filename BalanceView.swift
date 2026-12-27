@@ -95,9 +95,9 @@ struct BalanceView: View {
                 context: PersistenceController.shared.container.viewContext
             )
         }
-        .navigationTitle("Balance")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .floatingPageTitle("Balance")
         .toolbar {
+            DashboardPageTitle(title: "Balance")
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 addButton
                 transferButton

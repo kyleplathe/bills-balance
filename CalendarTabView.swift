@@ -67,8 +67,7 @@ struct CalendarTabView: View {
                     updateLandscapeFromSizeClass()
                 }
         }
-        .navigationTitle(isLandscape ? "" : "Calendar")
-        .toolbarTitleDisplayMode(isLandscape ? .inline : .inlineLarge)
+        .floatingPageTitle(isLandscape ? "" : "Calendar")
         .toolbar { calendarToolbar }
     }
     
@@ -76,6 +75,8 @@ struct CalendarTabView: View {
     private var calendarToolbar: some ToolbarContent {
         if isLandscape {
             landscapeMonthToolbarItem
+        } else {
+            DashboardPageTitle(title: "Calendar")
         }
         ToolbarItemGroup(placement: .navigationBarTrailing) {
             addItemMenu
