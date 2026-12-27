@@ -124,8 +124,15 @@ struct DashboardPageTitle: ToolbarContent {
     let title: String
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            titleLabel
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .topBarLeading) {
+                titleLabel
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                titleLabel
+            }
         }
     }
 
@@ -136,14 +143,14 @@ struct DashboardPageTitle: ToolbarContent {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             .accessibilityAddTraits(.isHeader)
 
         if #available(iOS 26.0, *) {
-            label
+            label.glassEffect(.regular, in: .capsule)
         } else {
             label
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
                 .background(.ultraThinMaterial, in: Capsule())
         }
     }
