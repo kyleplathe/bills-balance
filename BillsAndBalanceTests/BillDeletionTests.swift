@@ -416,7 +416,7 @@ final class BillDeletionTests: XCTestCase {
         XCTAssertEqual(try days(), ["2027-01-16"])
 
         let newBackup = AccountExportService.makePayload(accounts: [], bills: try bills(), context: context)
-        let decoded = try AccountExportService.decodePayload(AccountExportService.jsonData(from: newBackup))
+        let decoded = try AccountExportService.decodePayload(from: AccountExportService.jsonData(from: newBackup))
         XCTAssertEqual(decoded.billSeriesDeletions?.count, 1)
         XCTAssertEqual(decoded.deletedBills?.count, 1)
 
