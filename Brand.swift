@@ -144,7 +144,7 @@ struct DashboardPageTitle: ToolbarContent {
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .frame(minHeight: 44)
             .accessibilityAddTraits(.isHeader)
 
         if #available(iOS 26.0, *) {

@@ -9,7 +9,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 ## Toolbars & Navigation
 
-- **Main tabs (Bills, Balance, Calendar):** Each has its own NavigationStack. The page title is a leading toolbar pill (`DashboardPageTitle`) so it stays with the floating buttons and does not collapse into a full-width header. Calendar hides that pill in landscape and uses the month control instead. Toolbar uses `ToolbarItemGroup(placement: .navigationBarTrailing)` with `Image(systemName:).font(.title2)`. No `toolbarBackground`; use default nav bar. Hide the top scroll-edge effect (`hideTopScrollEdgeEffect()`) so scrolling does not paint a forehead bar behind the floating controls.
+- **Main tabs (Bills, Balance, Calendar):** Each has its own NavigationStack. The page title is a leading toolbar pill (`DashboardPageTitle`) at the same 44-point height as the trailing navigation capsule, so it stays with the floating buttons and does not collapse into a full-width header. Calendar hides that pill in landscape and uses the month control instead. Toolbar uses `ToolbarItemGroup(placement: .navigationBarTrailing)` with `Image(systemName:).font(.title2)`. No `toolbarBackground`; use default nav bar. Hide the top scroll-edge effect (`hideTopScrollEdgeEffect()`) so scrolling does not paint a forehead bar behind the floating controls.
 - **Modal close (sheets / fullScreenCover):** Use `ToolbarItem(placement: .cancellationAction)` with `Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)`. Match ManageBillsView / ManageAccountsView.
 - **Pushed views (e.g. Account detail):** Use system back button. No custom leading button unless replacing back.
 
