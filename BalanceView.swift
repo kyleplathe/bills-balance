@@ -62,6 +62,7 @@ struct BalanceView: View {
         NavigationStack {
             navigationContent
         }
+        .hideTopScrollEdgeEffect()
     }
     
     private var navigationContent: some View {
@@ -75,7 +76,7 @@ struct BalanceView: View {
                     CloudSyncStatusLabel()
                     emptyStateView
                 } else {
-                    LedgerScopeChip(scope: scopeBinding, compact: false)
+                    LedgerScopeChip(scope: scopeBinding, compact: true)
                     summaryGrid
                     accountsHeader
                     if visibleAccounts.isEmpty {
@@ -99,9 +100,9 @@ struct BalanceView: View {
                 context: PersistenceController.shared.container.viewContext
             )
         }
-        .navigationTitle("Balance")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .floatingPageTitle("Balance")
         .toolbar {
+            DashboardPageTitle(title: "Balance")
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 addButton
                 transferButton
@@ -361,17 +362,17 @@ struct BalanceView: View {
             VStack(spacing: 8) {
                 TabView(selection: $balanceChipPage) {
                     currentBalancePage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                         .tag(0)
                     if !inScopeCreditAccounts.isEmpty {
                         creditCardsPage
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                             .contentShape(Rectangle())
-                            .simultaneousGesture(TapGesture().onEnded { openCreditCards() })
+                            .onTapGesture { openCreditCards() }
                             .tag(1)
                     }
                     netWorthPage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                         .tag(2)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -379,29 +380,17 @@ struct BalanceView: View {
                 balanceChipPageDots
             }
         }
-        .overlay(alignment: .topTrailing) {
-            Button {
-                toggleBalancePrivacy()
-            } label: {
-                Image(systemName: hideBalances ? "eye.slash" : "eye")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .padding(8)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(hideBalances ? "Show balances" : "Hide balances")
-        }
     }
 
     private var currentBalancePage: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .center, spacing: 4) {
             FittedChipLine(
                 text: "Current Balance",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
 
             Button {
@@ -413,7 +402,8 @@ struct BalanceView: View {
                     minSize: 13,
                     weight: .bold,
                     color: .white,
-                    design: .rounded
+                    design: .rounded,
+                    alignment: .center
                 )
                 .contentTransition(.opacity)
                 .privacySensitive()
@@ -425,7 +415,8 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
         }
         .accessibilityElement(children: .ignore)
@@ -436,32 +427,40 @@ struct BalanceView: View {
     }
 
     private var creditCardsPage: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .center, spacing: 4) {
             FittedChipLine(
                 text: "Credit Cards",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
 
-            FittedChipLine(
-                text: displayedCreditOwed,
-                maxSize: 26,
-                minSize: 13,
-                weight: .bold,
-                color: .white,
-                design: .rounded
-            )
-            .contentTransition(.opacity)
-            .privacySensitive()
+            Button {
+                toggleBalancePrivacy()
+            } label: {
+                FittedChipLine(
+                    text: displayedCreditOwed,
+                    maxSize: 26,
+                    minSize: 13,
+                    weight: .bold,
+                    color: .white,
+                    design: .rounded,
+                    alignment: .center
+                )
+                .contentTransition(.opacity)
+                .privacySensitive()
+            }
+            .buttonStyle(.plain)
 
             FittedChipLine(
                 text: displayedCreditCardsSubtitle,
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
         }
         .accessibilityElement(children: .ignore)
@@ -469,16 +468,20 @@ struct BalanceView: View {
         .accessibilityHint(inScopeCreditAccounts.count == 1 ? "Opens credit card" : "Opens credit cards")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { openCreditCards() }
+        .accessibilityAction(named: hideBalances ? "Show balances" : "Hide balances") {
+            toggleBalancePrivacy()
+        }
     }
 
     private var netWorthPage: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .center, spacing: 4) {
             FittedChipLine(
                 text: "Net Worth",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
 
             Button {
@@ -490,7 +493,8 @@ struct BalanceView: View {
                     minSize: 13,
                     weight: .bold,
                     color: .white,
-                    design: .rounded
+                    design: .rounded,
+                    alignment: .center
                 )
                 .contentTransition(.opacity)
                 .privacySensitive()
@@ -502,7 +506,8 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78)
+                color: .white.opacity(0.78),
+                alignment: .center
             )
         }
         .accessibilityElement(children: .ignore)
@@ -565,16 +570,16 @@ struct BalanceView: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 10) {
                 accountsTitle
-                Spacer(minLength: 4)
-                CloudSyncStatusLabel(alignment: .trailing)
+                CloudSyncStatusLabel(alignment: .center)
+                    .frame(maxWidth: .infinity)
                 accountsViewPicker
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 10) {
                     accountsTitle
-                    Spacer(minLength: 4)
-                    CloudSyncStatusLabel(alignment: .trailing)
+                    CloudSyncStatusLabel(alignment: .center)
+                        .frame(maxWidth: .infinity)
                 }
                 accountsViewPicker
             }
@@ -1285,6 +1290,7 @@ private struct FittedChipLine: View {
     var weight: Font.Weight
     var color: Color = .primary
     var design: Font.Design = .default
+    var alignment: Alignment = .leading
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -1295,7 +1301,7 @@ private struct FittedChipLine: View {
             line(size: minSize)
                 .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: alignment)
     }
 
     private var candidateSizes: [CGFloat] {

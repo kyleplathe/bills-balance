@@ -92,6 +92,70 @@ struct DashboardBackground: View {
     }
 }
 
+extension View {
+    /// iOS 27 paints a hard bar behind the floating toolbar while content scrolls.
+    /// Hide that top edge so the glass controls stay, and the page background shows through.
+    @ViewBuilder
+    func hideTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// Keep the page name for accessibility, and draw it as a leading toolbar pill instead of a collapsing header.
+    @ViewBuilder
+    func floatingPageTitle(_ title: String) -> some View {
+        if #available(iOS 18.0, *) {
+            self
+                .navigationTitle(title)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar(removing: .title)
+        } else {
+            self
+                .navigationTitle("")
+                .toolbarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+struct DashboardPageTitle: ToolbarContent {
+    let title: String
+
+    var body: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .topBarLeading) {
+                titleLabel
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                titleLabel
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var titleLabel: some View {
+        let label = Text(title)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .accessibilityAddTraits(.isHeader)
+
+        if #available(iOS 26.0, *) {
+            label.glassEffect(.regular, in: .capsule)
+        } else {
+            label
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+}
+
 struct DashboardCardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     var prominent: Bool = false

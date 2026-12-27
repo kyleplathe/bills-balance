@@ -33,6 +33,7 @@ struct MainTabView: View {
 
     var body: some View {
         tabContent
+            .hideTopScrollEdgeEffect()
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     appLockManager.lockIfNeeded()

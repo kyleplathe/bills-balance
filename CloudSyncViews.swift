@@ -13,7 +13,7 @@ struct CloudSyncStatusLabel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(alignment == .leading ? nil : 1)
-                    .frame(maxWidth: alignment == .leading ? .infinity : nil, alignment: alignment)
+                    .frame(maxWidth: alignment == .trailing ? nil : .infinity, alignment: alignment)
             }
         }
     }
