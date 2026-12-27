@@ -136,14 +136,14 @@ struct DashboardPageTitle: ToolbarContent {
             .foregroundStyle(.primary)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
             .accessibilityAddTraits(.isHeader)
 
         if #available(iOS 26.0, *) {
-            label.glassEffect(.regular, in: .capsule)
+            label
         } else {
             label
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
                 .background(.ultraThinMaterial, in: Capsule())
         }
     }

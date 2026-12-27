@@ -8,7 +8,7 @@
 
 ## Unreleased
 
-- Bills, Balance, and Calendar show the page title in a leading glass pill, so scrolling no longer collapses it into a full-width header bar.
+- Bills, Balance, and Calendar show the page title in a leading glass pill, so scrolling no longer collapses it into a full-width header bar. The title uses the system toolbar glass only, without a second capsule.
 
 - The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.
 
