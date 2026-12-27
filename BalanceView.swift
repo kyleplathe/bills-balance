@@ -294,7 +294,10 @@ struct BalanceView: View {
     private var summaryGrid: some View {
         Grid(horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow(alignment: .top) {
-                currentBalanceChip
+                VStack(alignment: .leading, spacing: 8) {
+                    currentBalanceChip
+                    CloudSyncStatusLabel()
+                }
                 periodActivityChip
             }
         }
@@ -306,8 +309,8 @@ struct BalanceView: View {
     }
 
     private var currentBalanceChip: some View {
-        ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true, prominent: true) {
-            VStack(alignment: .leading, spacing: 8) {
+        ChipCard(verticalPadding: 14, horizontalPadding: 14, prominent: true) {
+            VStack(spacing: 8) {
                 TabView(selection: $balanceChipPage) {
                     currentBalancePage
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -325,12 +328,8 @@ struct BalanceView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(height: BalanceChipMetrics.pageHeight)
-                Spacer(minLength: 0)
-                CloudSyncStatusLabel(color: .white.opacity(0.78))
                 balanceChipPageDots
-                    .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
@@ -468,7 +467,7 @@ struct BalanceView: View {
         Button {
             showingReports = true
         } label: {
-            ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true) {
+            ChipCard(verticalPadding: 14, horizontalPadding: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     FittedChipLine(
                         text: activityChipTitle,
