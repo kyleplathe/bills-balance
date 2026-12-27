@@ -362,35 +362,35 @@ struct BalanceView: View {
             VStack(spacing: 8) {
                 TabView(selection: $balanceChipPage) {
                     currentBalancePage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .tag(0)
                     if !inScopeCreditAccounts.isEmpty {
                         creditCardsPage
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { openCreditCards() }
                             .tag(1)
                     }
                     netWorthPage
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .tag(2)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(height: BalanceChipMetrics.pageHeight)
                 balanceChipPageDots
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 
     private var currentBalancePage: some View {
-        VStack(alignment: .center, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Current Balance",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
 
             Button {
@@ -402,8 +402,7 @@ struct BalanceView: View {
                     minSize: 13,
                     weight: .bold,
                     color: .white,
-                    design: .rounded,
-                    alignment: .center
+                    design: .rounded
                 )
                 .contentTransition(.opacity)
                 .privacySensitive()
@@ -415,8 +414,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -427,14 +425,13 @@ struct BalanceView: View {
     }
 
     private var creditCardsPage: some View {
-        VStack(alignment: .center, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Credit Cards",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
 
             Button {
@@ -446,8 +443,7 @@ struct BalanceView: View {
                     minSize: 13,
                     weight: .bold,
                     color: .white,
-                    design: .rounded,
-                    alignment: .center
+                    design: .rounded
                 )
                 .contentTransition(.opacity)
                 .privacySensitive()
@@ -459,8 +455,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
@@ -474,14 +469,13 @@ struct BalanceView: View {
     }
 
     private var netWorthPage: some View {
-        VStack(alignment: .center, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             FittedChipLine(
                 text: "Net Worth",
                 maxSize: 13,
                 minSize: 10,
                 weight: .medium,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
 
             Button {
@@ -493,8 +487,7 @@ struct BalanceView: View {
                     minSize: 13,
                     weight: .bold,
                     color: .white,
-                    design: .rounded,
-                    alignment: .center
+                    design: .rounded
                 )
                 .contentTransition(.opacity)
                 .privacySensitive()
@@ -506,8 +499,7 @@ struct BalanceView: View {
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
-                color: .white.opacity(0.78),
-                alignment: .center
+                color: .white.opacity(0.78)
             )
         }
         .accessibilityElement(children: .ignore)
