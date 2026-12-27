@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- Bitcoin Deflation charts and the Bitcoin share card use the updated card design with orange accents.
+
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 
 - Balance removes unused account rows, collapses Property & Loans, and combines sync status and page indicators with section headings. Main tab titles share the toolbar row by default.
