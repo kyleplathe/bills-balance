@@ -17,12 +17,6 @@ struct LedgerEntrySheetItem: Identifiable {
     }
 }
 
-enum WalletBarData {
-    case week([(day: Date, expenses: Decimal)])
-    case month([Decimal], month: Date)
-    case year([(month: Date, income: Decimal, expenses: Decimal, fees: Decimal)])
-}
-
 enum ActivityMoneyFormat {
     static func string(usd: Decimal, bitcoin: BitcoinPriceService, fractionDigits: Int = 2) -> String {
         if bitcoin.showInBitcoin {
@@ -38,9 +32,10 @@ enum ActivityMoneyFormat {
     }
 }
 
-/// Skinny rounded-rect bar. Filled bars use a category-weighted vertical blend
-/// (or the Apple Card spectrum fallback) masked to bar height so color tracks Y.
+/// Skinny bar with rounded top corners and a flat base.
+/// Each bar displays the full category blend for its own period.
 struct WalletActivityBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let width: CGFloat
     let barHeight: CGFloat
     let chartHeight: CGFloat
@@ -48,47 +43,49 @@ struct WalletActivityBar: View {
     var isPlaceholder: Bool = false
     var appeared: Bool = true
     var delay: Double = 0
-    var showsTrack: Bool = false
+    var onDark: Bool = false
 
     private var fill: LinearGradient {
-        if categories.contains(where: { $0.amount > 0 }) {
-            return CategoryStyle.valueWeightedGradient(categories: categories)
-        }
-        return CategoryStyle.appleCardSpectrum
+        CategoryStyle.chartGradient(categories: categories)
+    }
+
+    private func barShape(height: CGFloat) -> UnevenRoundedRectangle {
+        let top = min(width * 0.35, max(0, height) / 2)
+        let bottom = min(1.5, max(0, height) / 2)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top,
+            bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom,
+            topTrailingRadius: top,
+            style: .continuous
+        )
     }
 
     var body: some View {
-        let radius = min(2, width / 2)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let displayedHeight = appeared ? barHeight : min(6, barHeight)
-        let displayedTrackHeight = appeared ? chartHeight : min(6, chartHeight)
-
+        let visible = appeared || reduceMotion
+        let displayedHeight = visible ? barHeight : min(3, barHeight)
         ZStack(alignment: .bottom) {
-            if showsTrack || isPlaceholder {
-                shape
-                    .fill(Color.secondary.opacity(0.18))
-                    .frame(
-                        width: width,
-                        height: showsTrack ? displayedTrackHeight : displayedHeight
-                    )
+            if isPlaceholder {
+                barShape(height: 3)
+                    .fill(onDark ? Color.white.opacity(0.14) : Color.primary.opacity(0.10))
+                    .frame(width: width, height: 3)
             }
 
             if !isPlaceholder {
-                Rectangle()
+                barShape(height: displayedHeight)
                     .fill(fill)
-                    .frame(width: width, height: chartHeight)
-                    .mask(alignment: .bottom) {
-                        shape.frame(width: width, height: displayedHeight)
-                    }
+                    .frame(width: width, height: displayedHeight)
             }
         }
         .frame(width: width, height: chartHeight, alignment: .bottom)
-        .animation(.spring(response: 0.55, dampingFraction: 0.78).delay(delay), value: appeared)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86).delay(delay),
+            value: appeared
+        )
     }
 }
 
 struct WalletTotalSpendingAppleCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var reportsViewModel: ReportsViewModel
     @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
     let expenses: Decimal
@@ -140,29 +137,29 @@ struct WalletTotalSpendingAppleCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Total Spending")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.78))
                 HStack(alignment: .center, spacing: 8) {
                     Text(ActivityMoneyFormat.string(usd: expenses, bitcoin: bitcoinPriceService))
                         .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.white)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     if let arrowIcon {
                         Image(systemName: arrowIcon)
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(Color(.systemBackground))
+                            .foregroundStyle(Color.white)
                             .padding(6)
-                            .background(Circle().fill(Color.primary))
+                            .background(Circle().fill(Color.white.opacity(0.16)))
                     }
                 }
                 if let comparisonText {
                     Text(comparisonText)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -174,25 +171,13 @@ struct WalletTotalSpendingAppleCard: View {
                 anchorDate: anchorDate
             )
         }
-        .padding(.vertical, 20)
-        .padding(.horizontal, 18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(activitySnapshotChrome)
     }
 
     private var activitySnapshotChrome: some View {
-        let backgroundColor: Color = colorScheme == .dark
-            ? Color.black.opacity(0.82)
-            : Color(.secondarySystemBackground)
-        let borderColor: Color = colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.06)
-        return RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(backgroundColor)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(borderColor)
-            )
+        DashboardCardBackground(prominent: true)
     }
 }
 
@@ -262,7 +247,7 @@ struct WalletStackedCategoryBarChart: View {
     var body: some View {
         let chartHeight: CGFloat = 180
         let yAxisWidth: CGFloat = 36
-        let barWidth: CGFloat = categoryBreakdown.count > 8 ? 10 : 14
+        let barWidth: CGFloat = categoryBreakdown.count > 8 ? 12 : 18
         let columnSpacing: CGFloat = categoryBreakdown.count > 8 ? 4 : 6
         let ticks = yAxisValues
 
@@ -273,7 +258,7 @@ struct WalletStackedCategoryBarChart: View {
                         ForEach(Array(ticks.reversed().enumerated()), id: \.offset) { index, _ in
                             if index > 0 { Spacer(minLength: 0) }
                             Rectangle()
-                                .fill(Color.secondary.opacity(0.2))
+                                .fill(Color.white.opacity(index == ticks.count - 1 ? 0.28 : 0.12))
                                 .frame(height: 0.5)
                         }
                     }
@@ -288,7 +273,8 @@ struct WalletStackedCategoryBarChart: View {
                                 categories: periodData.categories,
                                 isPlaceholder: total <= 0,
                                 appeared: appeared,
-                                delay: Double(index) * 0.03
+                                delay: Double(index) * 0.03,
+                                onDark: true
                             )
                             .frame(maxWidth: .infinity)
                         }
@@ -299,8 +285,8 @@ struct WalletStackedCategoryBarChart: View {
                 HStack(spacing: columnSpacing) {
                     ForEach(Array(categoryBreakdown.enumerated()), id: \.offset) { index, periodData in
                         Text(xAxisLabel(for: periodData))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color.white.opacity(0.72))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
@@ -315,7 +301,8 @@ struct WalletStackedCategoryBarChart: View {
                     if index > 0 { Spacer(minLength: 0) }
                     Text(formatAmount(tick))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white.opacity(0.72))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -335,56 +322,61 @@ struct CompactWalletStackedCategoryBarChart: View {
     let appeared: Bool
     var redactsValues: Bool = false
 
-    private var categoryBreakdown: [(period: String, categories: [(name: String, amount: Decimal)])] {
+    private let chartHeight: CGFloat = 52
+
+    private var categoryBreakdown: ReportsViewModel.ActivityCategoryBreakdown {
         reportsViewModel.ensureBalanceActivityCache()
         return reportsViewModel.balanceCategoryBreakdown
     }
 
-    private var maxValue: Double {
-        let values = categoryBreakdown.map { period in
-            period.categories.reduce(Decimal(0)) { $0 + $1.amount }
-        }.map { ($0 as NSDecimalNumber).doubleValue }
-        return max(values.max() ?? 0, 1)
-    }
-
-    private func actualValue(for periodData: (period: String, categories: [(name: String, amount: Decimal)])) -> Double {
-        let totalAmount = periodData.categories.reduce(Decimal(0)) { $0 + $1.amount }
-        return (totalAmount as NSDecimalNumber).doubleValue
-    }
-
-    private let chartHeight: CGFloat = 40
-    private let barWidth: CGFloat = 7
-    private var endInset: CGFloat { period == .year ? 2 : 6 }
-
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            ForEach(Array(categoryBreakdown.enumerated()), id: \.offset) { index, periodData in
-                if index > 0 {
-                    Spacer(minLength: 4)
+        let breakdown = categoryBreakdown
+        let values = breakdown.map { item in
+            (item.categories.reduce(Decimal(0)) { $0 + $1.amount } as NSDecimalNumber).doubleValue
+        }
+        let maxValue = max(values.max() ?? 0, 1)
+
+        GeometryReader { geometry in
+            let count = max(breakdown.count, 1)
+            let spacing: CGFloat = count > 8 ? 3 : 5
+            let available = max(0, geometry.size.width - spacing * CGFloat(count - 1))
+            let preferredWidth: CGFloat = count > 8 ? 8 : 12
+            let barWidth = min(preferredWidth, available / CGFloat(count))
+
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(Array(breakdown.enumerated()), id: \.offset) { index, item in
+                    if index > 0 {
+                        Spacer(minLength: spacing)
+                    }
+
+                    let value = redactsValues ? 0 : values[index]
+                    let hasValue = !redactsValues && value > 0
+                    let height: CGFloat = {
+                        if redactsValues { return chartHeight * 0.42 }
+                        return value > 0 ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
+                    }()
+
+                    WalletActivityBar(
+                        width: barWidth,
+                        barHeight: height,
+                        chartHeight: chartHeight,
+                        categories: redactsValues ? [] : item.categories,
+                        isPlaceholder: !redactsValues && !hasValue,
+                        appeared: appeared,
+                        delay: Double(index) * 0.04
+                    )
                 }
-
-                let value = redactsValues ? 0 : actualValue(for: periodData)
-                let hasValue = redactsValues || value > 0
-                let height: CGFloat = {
-                    if redactsValues { return chartHeight * 0.42 }
-                    return value > 0 ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
-                }()
-
-                WalletActivityBar(
-                    width: barWidth,
-                    barHeight: height,
-                    chartHeight: chartHeight,
-                    categories: redactsValues ? [] : periodData.categories,
-                    isPlaceholder: redactsValues || !hasValue,
-                    appeared: appeared,
-                    delay: Double(index) * 0.04,
-                    showsTrack: true
-                )
+            }
+            .frame(width: geometry.size.width, height: chartHeight, alignment: .bottom)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(height: 0.5)
+                    .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, endInset)
         .frame(maxWidth: .infinity)
-        .frame(height: chartHeight, alignment: .bottom)
+        .frame(height: chartHeight)
     }
 }
 
@@ -417,14 +409,7 @@ struct WalletIncomeFeesRows: View {
                 )
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(.systemBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06))
-                )
-        )
+        .background(DashboardCardBackground())
     }
 }
 
@@ -434,7 +419,7 @@ struct SalesTaxPaidCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Sales tax paid")
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
             amountRow("Personal", summary.personal)
             amountRow("Business", summary.business)
             if !summary.resaleFlags.isEmpty {
@@ -462,14 +447,7 @@ struct SalesTaxPaidCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(.systemBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06))
-                )
-        )
+        .background(DashboardCardBackground())
         .accessibilityElement(children: .combine)
     }
 
@@ -506,9 +484,8 @@ struct WalletSummaryRow: View {
                     .foregroundStyle(.primary)
                 Spacer()
                 Text(ActivityMoneyFormat.string(usd: amount, bitcoin: bitcoinPriceService))
-                    .font(.body.weight(.medium))
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .monospacedDigit()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
@@ -544,9 +521,8 @@ struct CreditCardSpendingRow: View {
                 .foregroundStyle(.primary)
             Spacer()
             Text(ActivityMoneyFormat.string(usd: amount, bitcoin: bitcoinPriceService))
-                .font(.body.weight(.medium))
+                .font(.system(.body, design: .rounded, weight: .semibold))
                 .foregroundStyle(.primary)
-                .monospacedDigit()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -612,7 +588,7 @@ struct WalletCategorySection: View {
         VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Category")
-                        .font(.headline.weight(.semibold))
+                        .font(.title3.weight(.semibold))
                     Spacer()
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
@@ -753,7 +729,7 @@ struct WalletCategorySection: View {
                                             .lineLimit(1)
                                         Spacer(minLength: 8)
                                         Text(ActivityMoneyFormat.string(usd: item.amount, bitcoin: bitcoinPriceService))
-                                            .font(.body.weight(.medium))
+                                            .font(.system(.body, design: .rounded, weight: .semibold))
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                             .layoutPriority(1)
@@ -813,15 +789,8 @@ struct WalletCategorySection: View {
             }
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(.systemBackground))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(Color.primary.opacity(0.06))
-                    )
-            )
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(DashboardCardBackground())
             .confirmationDialog(
                 "Remove Category",
                 isPresented: Binding(
@@ -884,7 +853,7 @@ struct WalletCategorySection: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(ActivityMoneyFormat.string(usd: group.amount, bitcoin: bitcoinPriceService))
-                        .font(.body.weight(.medium))
+                        .font(.system(.body, design: .rounded, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -1152,9 +1121,14 @@ struct CategoryTransactionsView: View {
                                 showLedgerDeleteAlert = true
                             }
                         )
+                        .padding(.vertical, 4)
+                        .listRowBackground(Color(.secondarySystemGroupedBackground))
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(DashboardBackground())
             .navigationTitle(category)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -1266,7 +1240,7 @@ struct CategoryTransactionRow: View {
     private var rowButton: some View {
         Button(action: onEdit) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title ?? "Untitled")
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
@@ -1281,7 +1255,7 @@ struct CategoryTransactionRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(ActivityMoneyFormat.string(usd: abs(usdAmount), bitcoin: bitcoinPriceService))
-                    .font(.body.weight(.semibold))
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .foregroundStyle(amountColor)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1620,10 +1594,7 @@ struct CreditCardMonthCards: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(.systemBackground))
-            )
+            .background(DashboardCardBackground())
         }
     }
 

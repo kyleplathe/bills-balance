@@ -664,7 +664,6 @@ private struct UsdBtcKeyDropDelegate: DropDelegate {
 }
 
 struct UsdBtcActivityCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var reportsViewModel: ReportsViewModel
     let onOpen: () -> Void
 
@@ -728,7 +727,7 @@ struct UsdBtcActivityCard: View {
             .padding(.vertical, 12)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(activitySnapshotChrome)
+            .background(DashboardCardBackground())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Bitcoin Deflation")
@@ -758,20 +757,5 @@ struct UsdBtcActivityCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(names.isEmpty ? "Bitcoin bills" : names.joined(separator: ", "))
-    }
-
-    private var activitySnapshotChrome: some View {
-        let backgroundColor: Color = colorScheme == .dark
-            ? Color.black.opacity(0.82)
-            : Color(.secondarySystemBackground)
-        let borderColor: Color = colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.06)
-        return RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(backgroundColor)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(borderColor)
-            )
     }
 }

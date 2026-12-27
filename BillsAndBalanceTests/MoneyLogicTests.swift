@@ -2501,8 +2501,8 @@ final class CategoryStyleTests: XCTestCase {
         XCTAssertEqual(CategoryStyle.icon(for: "Digital Wallet Fees"), "bitcoinsign.circle.fill")
     }
 
-    func testCompactGradientUsesTopCategories() {
-        let gradient = CategoryStyle.compactGradient(categories: [
+    func testChartGradientUsesCategoryBreakdown() {
+        let gradient = CategoryStyle.chartGradient(categories: [
             ("Housing", 300),
             ("Food & Dining", 100),
             ("Shopping", 20)
@@ -2510,8 +2510,8 @@ final class CategoryStyleTests: XCTestCase {
         XCTAssertNotNil(gradient)
     }
 
-    func testAppleCardSpectrumIsChartMapped() {
-        XCTAssertNotNil(CategoryStyle.appleCardSpectrum)
+    func testChartGradientFallsBackWhenEmpty() {
+        XCTAssertNotNil(CategoryStyle.chartGradient(categories: []))
     }
 }
 

@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 enum CategoryStyle {
     /// High-chroma tones aligned to Apple Card category hues (Food→orange,
@@ -94,80 +95,230 @@ enum CategoryStyle {
         }
     }
 
-    /// Fallback spectrum when a bar has no category breakdown — Apple Card hue order
-    /// (red → orange → yellow → green → blue → purple → pink) in the electric-sunset family.
-    /// Long overlapping stops so colors melt instead of banding. Map this to the *chart*
-    /// height (not each bar) so every bar shares the same color at the same Y.
-    static let appleCardSpectrum = LinearGradient(
-        stops: [
-            .init(color: Tone.rose,      location: 0.00),
-            .init(color: Tone.tangerine, location: 0.14),
-            .init(color: Tone.amber,     location: 0.28),
-            .init(color: Tone.emerald,   location: 0.44),
-            .init(color: Tone.electric,  location: 0.60),
-            .init(color: Tone.violet,    location: 0.76),
-            .init(color: Tone.hotPink,   location: 1.00),
-        ],
-        startPoint: .bottom,
-        endPoint: .top
-    )
+    /// One gradient implementation shared by the Balance and Reports charts.
+    /// Similar category colors are combined into a fixed palette, ordered from
+    /// warm colors at the bottom to cool colors and pink at the top.
+    static func chartGradient(categories: [(name: String, amount: Decimal)]) -> LinearGradient {
+        let segments = chartSegments(categories: categories)
+        guard let first = segments.first else {
+            return LinearGradient(
+                colors: [Color.gray.opacity(0.3), Color.gray.opacity(0.3)],
+                startPoint: .bottom,
+                endPoint: .top
+            )
+        }
+        if segments.count == 1 {
+            let base = first.color.rgb
+            let top = base.mixed(with: RGB(r: 1, g: 1, b: 1), amount: 0.16)
+            return LinearGradient(
+                colors: [base.color, top.color],
+                startPoint: .bottom,
+                endPoint: .top
+            )
+        }
 
-    /// Decorative 2–3 color blend for compact chips. Uses the largest categories.
-    static func compactGradient(categories: [(name: String, amount: Decimal)]) -> LinearGradient {
-        valueWeightedGradient(categories: categories)
+        let total = segments.reduce(0) { $0 + $1.amount }
+        var stops: [Gradient.Stop] = [.init(color: first.color.rgb.color, location: 0)]
+        var cursor = 0.0
+
+        for index in 0..<(segments.count - 1) {
+            let current = segments[index]
+            let next = segments[index + 1]
+            let currentShare = current.amount / total
+            let nextShare = next.amount / total
+            cursor += currentShare
+
+            // Keep each category color recognizable while blending smoothly at boundaries.
+            let start = cursor - currentShare * 0.4
+            let end = cursor + nextShare * 0.4
+            for step in 0...6 {
+                let t = Double(step) / 6
+                let eased = t * t * (3 - 2 * t)
+                let color = current.color.rgb.mixed(with: next.color.rgb, amount: eased)
+                stops.append(.init(color: color.color, location: min(1, start + (end - start) * t)))
+            }
+        }
+
+        if let last = segments.last {
+            stops.append(.init(color: last.color.rgb.color, location: 1))
+        }
+        return LinearGradient(
+            gradient: Gradient(stops: stops),
+            startPoint: .bottom,
+            endPoint: .top
+        )
     }
 
-    /// Vertical gradient whose color bands are sized by each category's share of spending.
-    static func valueWeightedGradient(categories: [(name: String, amount: Decimal)]) -> LinearGradient {
-        let positive = categories.filter { $0.amount > 0 }
-        guard !positive.isEmpty else {
-            return LinearGradient(colors: [Color.gray.opacity(0.3)], startPoint: .bottom, endPoint: .top)
-        }
+    /// Chart colors from bottom to top, independent of spending rank.
+    static func chartColors(categories: [(name: String, amount: Decimal)]) -> [Color] {
+        chartSegments(categories: categories).map { $0.color.rgb.color }
+    }
 
-        let total = positive.reduce(Decimal(0)) { $0 + $1.amount }
-        guard total > 0 else {
-            return LinearGradient(colors: [Color.gray.opacity(0.3)], startPoint: .bottom, endPoint: .top)
-        }
+    private enum ChartColor: Int, CaseIterable {
+        case red, coral, orange, yellow, green, teal, blue, purple, pink, gray
 
-        let sorted = positive.sorted { $0.amount > $1.amount }
-        if sorted.count == 1 {
-            let color = color(for: sorted[0].name)
-            return LinearGradient(colors: [color, color.opacity(0.85)], startPoint: .bottom, endPoint: .top)
-        }
-
-        var stops: [Gradient.Stop] = []
-        var cursor: Double = 0
-        for (index, category) in sorted.enumerated() {
-            let share = ((category.amount as NSDecimalNumber).doubleValue)
-                / ((total as NSDecimalNumber).doubleValue)
-            let color = color(for: category.name)
-            let nextColor: Color = {
-                guard index + 1 < sorted.count else { return color }
-                return self.color(for: sorted[index + 1].name)
-            }()
-            // Longer soft overlap between category bands so adjacent colors melt together.
-            let blend = min(0.35, max(0.10, share * 0.70))
-            let holdEnd = max(cursor, cursor + share - blend)
-            let bandEnd = min(1, cursor + share)
-            let mid = (holdEnd + bandEnd) / 2
-
-            if index == 0 {
-                stops.append(Gradient.Stop(color: color, location: 0))
+        var rgb: RGB {
+            switch self {
+            case .red: return RGB(Tone.rose)
+            case .coral: return RGB(Tone.coral)
+            case .orange: return RGB(Tone.tangerine)
+            case .yellow: return RGB(Tone.amber)
+            case .green: return RGB(Tone.emerald)
+            case .teal: return RGB(Tone.teal)
+            case .blue: return RGB(Tone.electric)
+            case .purple: return RGB(Tone.violet)
+            case .pink: return RGB(Tone.hotPink)
+            case .gray: return RGB(Tone.muted)
             }
-            stops.append(Gradient.Stop(color: color, location: holdEnd))
-            if blend > 0.001, index + 1 < sorted.count {
-                stops.append(Gradient.Stop(color: color.opacity(0.88), location: mid))
-                stops.append(Gradient.Stop(color: nextColor.opacity(0.92), location: bandEnd))
-            } else {
-                stops.append(Gradient.Stop(color: color, location: bandEnd))
-            }
-            cursor = bandEnd
-        }
-        if let last = stops.last, last.location < 1 {
-            stops.append(Gradient.Stop(color: last.color, location: 1))
         }
 
-        return LinearGradient(gradient: Gradient(stops: stops), startPoint: .bottom, endPoint: .top)
+        init(category: String) {
+            var hue: CGFloat = 0
+            var saturation: CGFloat = 0
+            var brightness: CGFloat = 0
+            var alpha: CGFloat = 0
+            guard UIColor(CategoryStyle.color(for: category)).getHue(
+                &hue, saturation: &saturation, brightness: &brightness, alpha: &alpha
+            ), saturation >= 0.2 else {
+                self = .gray
+                return
+            }
+            switch hue {
+            case 0.955...1, 0..<0.015: self = .red
+            case 0.015..<0.05: self = .coral
+            case 0.05..<0.09: self = .orange
+            case 0.09..<0.20: self = .yellow
+            case 0.20..<0.46: self = .green
+            case 0.46..<0.56: self = .teal
+            case 0.56..<0.66: self = .blue
+            case 0.66..<0.85: self = .purple
+            default: self = .pink
+            }
+        }
+    }
+
+    private struct ChartSegment {
+        let color: ChartColor
+        var amount: Double
+    }
+
+    private static func chartSegments(categories: [(name: String, amount: Decimal)]) -> [ChartSegment] {
+        var amounts: [ChartColor: Double] = [:]
+        for category in categories where category.amount > 0 {
+            let value = (category.amount as NSDecimalNumber).doubleValue
+            guard value.isFinite, value > 0 else { continue }
+            amounts[ChartColor(category: category.name), default: 0] += value
+        }
+
+        var segments = ChartColor.allCases.compactMap { color -> ChartSegment? in
+            guard let amount = amounts[color], amount > 0 else { return nil }
+            return ChartSegment(color: color, amount: amount)
+        }
+        let total = segments.reduce(0) { $0 + $1.amount }
+        guard total > 0 else { return [] }
+
+        // Avoid thin, noisy stripes while preserving the bar's total value.
+        while segments.count > 1 {
+            guard let smallest = segments.indices.min(by: {
+                segments[$0].amount < segments[$1].amount
+            }) else { break }
+            if segments.count <= 5 && segments[smallest].amount / total >= 0.06 {
+                break
+            }
+
+            let removed = segments.remove(at: smallest)
+            let source = removed.color.rgb.lab
+            guard let target = segments.indices.min(by: {
+                segments[$0].color.rgb.lab.distance(to: source)
+                    < segments[$1].color.rgb.lab.distance(to: source)
+            }) else { break }
+            segments[target].amount += removed.amount
+        }
+        return segments
+    }
+
+    private struct Lab {
+        var l: Double
+        var a: Double
+        var b: Double
+
+        func distance(to other: Lab) -> Double {
+            let dl = l - other.l
+            let da = a - other.a
+            let db = b - other.b
+            return dl * dl + da * da + db * db
+        }
+    }
+
+    private struct RGB {
+        var r: Double
+        var g: Double
+        var b: Double
+
+        init(r: Double, g: Double, b: Double) {
+            self.r = r
+            self.g = g
+            self.b = b
+        }
+
+        init(_ color: Color) {
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var alpha: CGFloat = 0
+            UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            self.init(r: Double(red), g: Double(green), b: Double(blue))
+        }
+
+        var color: Color {
+            Color(.sRGB, red: r, green: g, blue: b, opacity: 1)
+        }
+
+        // OKLab interpolation preserves brightness and reduces muddy intermediate colors.
+        var lab: Lab {
+            let red = RGB.linear(r)
+            let green = RGB.linear(g)
+            let blue = RGB.linear(b)
+            let l = cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue)
+            let m = cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue)
+            let s = cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue)
+            return Lab(
+                l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                a: 1.9779984951 * l - 2.4285923522 * m + 0.4505937099 * s,
+                b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+            )
+        }
+
+        func mixed(with other: RGB, amount: Double) -> RGB {
+            let start = lab
+            let end = other.lab
+            let l = start.l + (end.l - start.l) * amount
+            let a = start.a + (end.a - start.a) * amount
+            let b = start.b + (end.b - start.b) * amount
+
+            let lRoot = l + 0.3963377774 * a + 0.2158037573 * b
+            let mRoot = l - 0.1055613458 * a - 0.0638541728 * b
+            let sRoot = l - 0.0894841775 * a - 1.2914855480 * b
+            let ll = lRoot * lRoot * lRoot
+            let mm = mRoot * mRoot * mRoot
+            let ss = sRoot * sRoot * sRoot
+
+            let red = 4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss
+            let green = -1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss
+            let blue = -0.0041960863 * ll - 0.7034186147 * mm + 1.7076147010 * ss
+            return RGB(r: RGB.encoded(red), g: RGB.encoded(green), b: RGB.encoded(blue))
+        }
+
+        private static func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+
+        private static func encoded(_ value: Double) -> Double {
+            let clamped = min(1, max(0, value))
+            return clamped <= 0.0031308
+                ? 12.92 * clamped
+                : 1.055 * pow(clamped, 1 / 2.4) - 0.055
+        }
     }
 
     static func canonical(_ name: String) -> String {
