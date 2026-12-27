@@ -140,7 +140,7 @@ struct TaxExpenseReportView: View {
                 }
             }
         } header: {
-            Text("Sales tax paid")
+            Text("Business sales tax paid")
         }
     }
 

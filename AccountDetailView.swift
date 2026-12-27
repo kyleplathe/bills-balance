@@ -40,6 +40,8 @@ struct AccountDetailView: View {
     @State private var isImportParsing = false
     @State private var importErrorMessage: String?
     @State private var showImportErrorAlert = false
+    @State private var expandedTransactionMonths: Set<Date> = []
+    @State private var didSeedTransactionMonthExpansion = false
     
     var body: some View {
         accountList
@@ -232,6 +234,8 @@ struct AccountDetailView: View {
         }
         .onChange(of: account.objectID) { _, _ in
             loadCurrencyPreference()
+            didSeedTransactionMonthExpansion = false
+            expandedTransactionMonths = []
             loadTransactions()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSManagedObjectContext.didSaveObjectsNotification)) { _ in
@@ -309,11 +313,30 @@ struct AccountDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                ForEach(groupedTransactions.keys.sorted(by: >), id: \.self) { monthDate in
+                ForEach(sortedTransactionMonths, id: \.self) { monthDate in
                     let transactions = transactionsForMonth(monthDate)
-                    Section(header: monthSectionHeader(for: monthDate)) {
-                        ForEach(transactions, id: \.objectID) { entry in
-                            transactionRow(for: entry)
+                    let isExpanded = expandedTransactionMonths.contains(monthDate)
+                    Section {
+                        Button {
+                            toggleTransactionMonth(monthDate)
+                        } label: {
+                            monthSectionHeader(
+                                for: monthDate,
+                                count: transactions.count,
+                                isExpanded: isExpanded
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .accessibilityLabel(monthFormatter.string(from: monthDate))
+                        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed, \(transactions.count) transactions")
+                        .accessibilityHint(isExpanded ? "Collapses this month" : "Expands this month")
+
+                        if isExpanded {
+                            ForEach(transactions, id: \.objectID) { entry in
+                                transactionRow(for: entry)
+                            }
                         }
                     }
                 }
@@ -933,16 +956,50 @@ struct AccountDetailView: View {
             return calendar.date(from: components) ?? Date.distantPast
         }
     }
+
+    private var sortedTransactionMonths: [Date] {
+        groupedTransactions.keys.sorted(by: >)
+    }
     
     private func transactionsForMonth(_ monthDate: Date) -> [LedgerEntry] {
         return groupedTransactions[monthDate] ?? []
     }
+
+    private func toggleTransactionMonth(_ monthDate: Date) {
+        withAnimation(.snappy(duration: 0.28)) {
+            if expandedTransactionMonths.contains(monthDate) {
+                expandedTransactionMonths.remove(monthDate)
+            } else {
+                expandedTransactionMonths.insert(monthDate)
+            }
+        }
+    }
+
+    private func seedTransactionMonthExpansionIfNeeded() {
+        let months = sortedTransactionMonths
+        expandedTransactionMonths = expandedTransactionMonths.intersection(Set(months))
+        guard !didSeedTransactionMonthExpansion, let newest = months.first else { return }
+        expandedTransactionMonths.insert(newest)
+        didSeedTransactionMonthExpansion = true
+    }
     
-    private func monthSectionHeader(for date: Date) -> some View {
-        Text(monthFormatter.string(from: date))
-            .font(.subheadline)
-            .fontWeight(.semibold)
-            .foregroundStyle(.secondary)
+    private func monthSectionHeader(for date: Date, count: Int, isExpanded: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(monthFormatter.string(from: date))
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text("\(count)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+        }
+        .contentShape(Rectangle())
     }
 
     private var statementImportSuccessMessage: Text {
@@ -1041,6 +1098,7 @@ struct AccountDetailView: View {
                 }
                 return created1 > created2
             }
+        seedTransactionMonthExpansionIfNeeded()
     }
     
     private func saveReconciledTransaction(entry: LedgerEntry) {

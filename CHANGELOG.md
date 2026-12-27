@@ -8,6 +8,11 @@
 
 ## Unreleased
 
+- Account detail keeps the newest month open and collapses older months, so the ledger is not one long scroll.
+- Activity Month separates consumer sales tax paid from business sales tax paid, and keeps both behind a collapsed summary. The tax expense report labels its quarterly totals as business sales tax paid.
+- Activity Month combines credit cards into one collapsed summary. Expanding a card shows spending and payments, with a short preview and See all for long lists.
+- Expanded Activity categories show a short payee preview, then Show more.
+
 - Bills, Balance, and Calendar show the page title in a leading glass pill, so scrolling no longer collapses it into a full-width header bar. The title capsule is 44 points tall, matching the trailing navigation capsule.
 
 - The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.

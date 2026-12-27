@@ -680,6 +680,28 @@ final class CloudSyncApplyTests: XCTestCase {
         XCTAssertEqual(snapshot.salesTaxPaid.resaleFlags.first?.tax, try XCTUnwrap(Decimal(string: "4.00")))
     }
 
+    func testCreditCardMonthReportsSkipIdleCards() throws {
+        let checking = makeAccount(id: UUID())
+        checking.name = "Checking"
+        checking.type = "checking"
+        let active = makeAccount(id: UUID())
+        active.name = "Sapphire"
+        active.type = "credit"
+        let idle = makeAccount(id: UUID())
+        idle.name = "Unused"
+        idle.type = "credit"
+        let day = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10))!
+
+        addSpend(account: active, title: "Hardware", usd: 40, tax: nil, category: "Shopping", taxCategory: nil, date: day)
+        try context.save()
+
+        let reports = ReportsViewModel(context: context, bitcoinPriceService: .shared)
+        let cards = reports.creditCardMonthReports(for: day)
+        XCTAssertEqual(cards.map(\.title), ["Sapphire"])
+        XCTAssertEqual(cards.first?.spent, 40)
+        XCTAssertEqual(cards.first?.paid, 0)
+    }
+
     private func applySalesTax(_ jsonValue: String, id: UUID, accountID: UUID, title: String) throws {
         var row = remoteLedgerRow(id: id, accountID: accountID, title: title, updatedAt: "2026-12-13T00:31:27.896532+00:00")
         let wrapped = try JSONSerialization.jsonObject(with: Data("{\"sales_tax_amount\":\(jsonValue)}".utf8)) as! [String: Any]

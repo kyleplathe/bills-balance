@@ -332,13 +332,19 @@ struct ReportsView: View {
             }
         )
         if snapshot.period == .month, !snapshot.salesTaxPaid.isEmpty {
-            SalesTaxPaidCard(summary: snapshot.salesTaxPaid)
+            SalesTaxPaidCard(
+                summary: snapshot.salesTaxPaid,
+                scope: reportsViewModel.ledgerScope
+            )
         }
         if snapshot.period == .month {
-            CreditCardMonthCards(
-                reports: reportsViewModel.creditCardMonthReports(for: snapshot.anchorDate),
-                onTransaction: { selectedTransaction = $0 }
-            )
+            let cardReports = reportsViewModel.creditCardMonthReports(for: snapshot.anchorDate)
+            if !cardReports.isEmpty {
+                CreditCardMonthCards(
+                    reports: cardReports,
+                    onTransaction: { selectedTransaction = $0 }
+                )
+            }
         }
         if !snapshot.byCategory.isEmpty {
             WalletCategorySection(
