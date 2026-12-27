@@ -45,6 +45,7 @@ struct AccountDetailView: View {
         accountList
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
+            .hideTopScrollEdgeEffect()
             .navigationTitle(account.name ?? "Account")
             .navigationBarTitleDisplayMode(.inline)
         .toolbar {

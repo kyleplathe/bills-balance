@@ -8,6 +8,18 @@
 
 ## Unreleased
 
+- Bills, Balance, and Calendar show the page title in a leading glass pill, so scrolling no longer collapses it into a full-width header bar. The title capsule is 44 points tall, matching the trailing navigation capsule.
+
+- The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.
+
+- Spending chart bars combine similar category colors and use smooth, opaque gradients in a consistent order.
+
+- Spending chart bars use a consistent category color order across time periods. Bitcoin Deflation charts and the Bitcoin share card use the updated card design with orange accents.
+
+- Spending chart bars on Balance and Reports have rounded tops and smooth category gradients that span each individual bar.
+
+- Calendar and Reports use the same compact Personal/Business filter, navy summary cards, backgrounds, and grouped lists as Bills and Balance.
+
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 
 - Balance removes unused account rows, collapses Property & Loans, and combines sync status and page indicators with section headings. Main tab titles share the toolbar row by default.

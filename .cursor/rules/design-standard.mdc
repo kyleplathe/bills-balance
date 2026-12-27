@@ -28,6 +28,10 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 - **In Activity toolbar:** Native `Picker` with `.pickerStyle(.segmented)` in `.principal`. On iOS 26, `.glassEffect(.regular.interactive())` so the control gets liquid glass. Do not use a custom `ultraThinMaterial` capsule (it will not pick up system glass). Double-tap jumps to the current period.
 
+## Shared dashboard appearance
+
+- Bills, Balance, Calendar, and Reports use `DashboardBackground` and `DashboardCardBackground` from `Brand.swift`. Use the prominent navy gradient for the main summary card and the lighter shared card for secondary content. Keep 16pt horizontal page insets.
+
 ## Don’t
 
 - Add `toolbarBackground` unless a specific view (e.g. List in modal) needs a solid bar and we’ve agreed.

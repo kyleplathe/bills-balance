@@ -5,13 +5,14 @@ import UIKit
 struct CloudSyncStatusLabel: View {
     @ObservedObject private var sync = CloudSyncService.shared
     var alignment: Alignment = .leading
+    var color: Color = .secondary
 
     var body: some View {
         if sync.email != nil {
             TimelineView(.periodic(from: sync.lastSync ?? Date(timeIntervalSinceReferenceDate: 0), by: 60)) { context in
                 Text(statusText(at: max(context.date, Date())))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(color)
                     .lineLimit(alignment == .leading ? nil : 1)
                     .frame(maxWidth: alignment == .trailing ? nil : .infinity, alignment: alignment)
             }
