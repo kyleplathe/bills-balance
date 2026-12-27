@@ -33,8 +33,12 @@ final class AppBootstrap: ObservableObject {
             context: context,
             notificationManager: notificationManager,
             accountViewModel: accountVM,
-            billRepository: nil
+            billRepository: nil,
+            deferGenerationUntilSync: SupabaseConfig.isConfigured
         )
+        CloudSyncService.shared.onDeletionsPulled = { [weak billVM] in
+            billVM?.finishInitialDeletionSync()
+        }
 
         accountViewModel = accountVM
         paycheckViewModel = paycheckVM
@@ -127,6 +131,9 @@ struct BillsAndBalanceApp: App {
                 await CloudSyncService.shared.syncAutomatically(
                     context: persistenceController.container.viewContext
                 )
+                await CloudSyncService.shared.waitForActiveSync()
+                // Offline or signed out: continue using the locally cached deletion markers.
+                bootstrap.billViewModel?.finishInitialDeletionSync()
             }
         }
     }

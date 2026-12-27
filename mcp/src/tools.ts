@@ -88,8 +88,9 @@ export const tools: ToolDef[] = [
     aliases: { type: "array", items: { type: "string" } }, is_hidden: { type: "boolean" },
   }, ["id"], false),
   tool("archive_account", "Hide an account. It stays in the ledger and can be restored.", { id: uuid, expected_updated_at: { type: "string" } }, ["id"], false),
-  tool("create_bill", "Create a bill.", {
+  tool("create_bill", "Create a bill. A recurring bill starts a new series unless series_id is supplied. To start a genuinely new bill after ending another series, create it with a new series ID or omit series_id.", {
     name: { type: "string" }, amount: money, due_day: day, account_id: uuid, recurrence_type: { type: "string" },
+    series_id: { type: "string", description: "Existing series ID to add an occurrence to. Omit to start a new series for a recurring bill." },
     recurrence_interval: { type: "integer" }, category: { type: "string" }, notes: { type: "string" }, auto_pay: { type: "boolean" },
   }, ["name", "amount", "due_day"], false),
   tool("update_bill", "Update a bill. Pass expected_updated_at from the bill you read.", {
@@ -99,7 +100,11 @@ export const tools: ToolDef[] = [
     track_in_bitcoin: { type: "boolean" },
   }, ["id"], false),
   tool("mark_bill_paid", "Mark a bill paid or unpaid.", { id: uuid, is_paid: { type: "boolean" }, expected_updated_at: { type: "string" } }, ["id", "is_paid"], false),
-  tool("delete_bill", "Confirm with the user before calling this. Permanently delete one bill.", { id: uuid, expected_updated_at: { type: "string" } }, ["id"], false),
+  tool("delete_bill", "Confirm with the user before calling this. Permanently delete a bill. For a recurring bill, deletion_type is required: skip_occurrence skips only this occurrence, and end_series ends the series from this bill onward. When a loan is paid off, use end_series. Active loans must continue until paid off.", {
+    id: uuid, expected_updated_at: { type: "string" },
+    deletion_type: { type: "string", enum: ["skip_occurrence", "end_series"], description: "skip_occurrence deletes only this unpaid occurrence. end_series deletes this and later unpaid occurrences and stops the series, preserving paid history." },
+    loan_paid_off: { type: "boolean", description: "Set to true when the loan is fully paid off. Requires deletion_type end_series." },
+  }, ["id"], false),
   tool("create_income", "Create recurring or one-time income (a paycheck).", {
     name: { type: "string" }, amount: money, first_deposit_day: day, account_id: uuid,
     recurrence_type: { type: "string" }, recurrence_interval: { type: "integer" }, notes: { type: "string" },
@@ -164,6 +169,125 @@ export function salesTaxForWrite(value: unknown): number | null {
   if (value === undefined || value === null || value === "") return null
   const parsed = typeof value === "number" ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+interface BillRow {
+  id: string
+  series_id: string | null
+  due_day: string | null
+  recurrence_type: string | null
+  is_paid: boolean
+  updated_at: string
+}
+
+interface BillMarker {
+  series_id: string | null
+  bill_id: string | null
+  due_day: string
+  deletion_type: "skip_occurrence" | "end_series"
+}
+
+const billDeletionMessages: Record<string, string> = {
+  BD001: "This bill was permanently deleted and cannot be restored. To start a genuinely new bill, use create_bill to create a new series with a new series ID.",
+  BD002: "This occurrence was skipped and cannot be recreated or moved onto the skipped date. Choose another date, or use create_bill to start a genuinely new bill in a new series with a new series ID.",
+  BD003: "This bill series has ended. It cannot generate or restore bills on or after its end date, and its recurrence cannot be turned back on. To start a genuinely new bill, use create_bill to create a new series with a new series ID.",
+}
+
+function billDeletionError(error: unknown): unknown {
+  if (!(error instanceof Error)) return error
+  let code = ""
+  let message = error.message
+  try {
+    const parsed = JSON.parse(error.message) as { code?: string; message?: string }
+    code = parsed.code ?? ""
+    message = parsed.message ?? message
+  } catch {
+    // The response may be plain text.
+  }
+  if (!billDeletionMessages[code]) {
+    code = message === "bill_deleted" ? "BD001"
+      : message === "bill_occurrence_skipped" ? "BD002"
+      : message === "bill_series_ended" ? "BD003" : ""
+  }
+  if (code) return new Error(billDeletionMessages[code])
+  if (message === "bill_not_found") return new Error("Bill not found.")
+  if (message === "paid_bill_preserved") {
+    return new Error("This bill is paid and its payment history is preserved. To stop a recurring series, use delete_bill with deletion_type end_series.")
+  }
+  if (message === "stale_write") {
+    return new Error("This bill changed since it was read. Fetch the bill again and retry with its current updated_at.")
+  }
+  return error
+}
+
+async function billWrite<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write()
+  } catch (error) {
+    throw billDeletionError(error)
+  }
+}
+
+function billIdentities(billId: string | null, seriesId: string | null, markers: BillMarker[]): Set<string> {
+  const ids = new Set<string>()
+  const initial = seriesId ?? billId
+  if (initial) ids.add(initial.toLowerCase())
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const marker of markers) {
+      const a = marker.series_id?.toLowerCase()
+      const b = marker.bill_id?.toLowerCase()
+      if ((a && ids.has(a)) || (b && ids.has(b))) {
+        for (const id of [a, b]) {
+          if (id && !ids.has(id)) {
+            ids.add(id)
+            changed = true
+          }
+        }
+      }
+    }
+  }
+  return ids
+}
+
+function checkBillMarkers(
+  markers: BillMarker[],
+  billId: string | null,
+  seriesId: string | null,
+  dueDay: string | null,
+  recurrence: string | null,
+  existing?: BillRow,
+): void {
+  const ids = billIdentities(billId, seriesId, markers)
+  if (existing) {
+    for (const id of billIdentities(existing.id, existing.series_id, markers)) ids.add(id)
+  }
+  const ordered = [...markers].sort((a, b) =>
+    Number(b.deletion_type === "end_series") - Number(a.deletion_type === "end_series"))
+  for (const marker of ordered) {
+    const series = (marker.series_id ?? marker.bill_id)?.toLowerCase()
+    const original = marker.bill_id?.toLowerCase()
+    if (!(series && ids.has(series)) && !(original && ids.has(original))) continue
+    if (marker.deletion_type === "end_series") {
+      const ended = dueDay === null || dueDay >= marker.due_day
+      const preserved = existing?.is_paid === true && existing.due_day === dueDay
+      if ((ended && !(preserved && recurrence === "none")) || (!ended && recurrence !== "none")) {
+        throw new Error(billDeletionMessages.BD003)
+      }
+    } else if (dueDay === null || dueDay === marker.due_day) {
+      if (!(existing?.is_paid === true && existing.due_day === dueDay)) {
+        throw new Error(billDeletionMessages.BD002)
+      }
+    }
+  }
+}
+
+async function billMarkers(env: Env, userId: string): Promise<BillMarker[]> {
+  return userRestAll<BillMarker>(
+    env, userId,
+    "bill_series_deletions?select=series_id,bill_id,due_day,deletion_type&order=id.asc",
+  )
 }
 
 export async function callTool(env: Env, session: Session, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -242,17 +366,36 @@ export async function callTool(env: Env, session: Session, name: string, args: R
       const expected = typeof args.expected_updated_at === "string" ? `&updated_at=eq.${encodeURIComponent(args.expected_updated_at)}` : ""
       return userRest(env, userId, `accounts?id=eq.${id}${expected}`, { method: "PATCH", body: JSON.stringify(patch) })
     }
-    case "create_bill":
-      return userRest(env, userId, "bills", {
+    case "create_bill": {
+      const recurrence = typeof args.recurrence_type === "string" ? args.recurrence_type : "none"
+      let seriesId: string | null = recurrence !== "none" ? crypto.randomUUID() : null
+      if (args.series_id !== undefined && args.series_id !== null) {
+        if (typeof args.series_id !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(args.series_id)) {
+          throw new Error("series_id must be a UUID.")
+        }
+        seriesId = args.series_id
+      }
+      const billId = crypto.randomUUID()
+      if (seriesId) {
+        checkBillMarkers(
+          await billMarkers(env, userId), billId, seriesId,
+          typeof args.due_day === "string" ? args.due_day : null,
+          args.recurrence_type === undefined ? "none" : String(args.recurrence_type),
+        )
+      }
+      return billWrite(() => userRest(env, userId, "bills", {
         method: "POST",
         body: JSON.stringify({
+          id: billId, series_id: seriesId,
           user_id: userId, name: args.name, amount: num(args.amount), due_day: args.due_day,
           due_date: typeof args.due_day === "string" ? `${args.due_day}T00:00:00Z` : null,
           account_id: args.account_id ?? null, recurrence_type: args.recurrence_type ?? "none",
           recurrence_interval: args.recurrence_interval ?? 0, category: args.category ?? null,
           notes: args.notes ?? null, auto_pay: args.auto_pay ?? false, updated_at: now,
         }),
-      })
+      }))
+    }
     case "update_bill":
     case "mark_bill_paid": {
       const patch: Record<string, unknown> = { updated_at: now }
@@ -265,10 +408,62 @@ export async function callTool(env: Env, session: Session, name: string, args: R
       }
       if (args.amount !== undefined && name === "update_bill") patch.amount = num(args.amount)
       const expected = typeof args.expected_updated_at === "string" ? `&updated_at=eq.${encodeURIComponent(args.expected_updated_at)}` : ""
-      return userRest(env, userId, `bills?id=eq.${args.id}${expected}`, { method: "PATCH", body: JSON.stringify(patch) })
+      const billId = encodeURIComponent(String(args.id))
+      if (name === "update_bill") {
+        const rows = await userRest<BillRow[]>(
+          env, userId, `bills?id=eq.${billId}&select=id,series_id,due_day,recurrence_type,is_paid,updated_at`,
+        )
+        const bill = rows[0]
+        if (!bill) {
+          const deleted = await userRest<Array<{ id: string }>>(
+            env, userId, `deletions?id=eq.${billId}&entity=eq.bill&select=id`,
+          )
+          if (deleted.length) throw new Error(billDeletionMessages.BD001)
+          throw new Error("Bill not found.")
+        }
+        const dueDay = args.due_day !== undefined ? (args.due_day === null ? null : String(args.due_day)) : bill.due_day
+        const recurrence = args.recurrence_type !== undefined
+          ? (args.recurrence_type === null ? null : String(args.recurrence_type))
+          : bill.recurrence_type
+        const resulting = args.is_paid === false ? { ...bill, is_paid: false } : bill
+        checkBillMarkers(await billMarkers(env, userId), bill.id, bill.series_id, dueDay, recurrence, resulting)
+      }
+      return billWrite(() => userRest(env, userId, `bills?id=eq.${billId}${expected}`, { method: "PATCH", body: JSON.stringify(patch) }))
     }
-    case "delete_bill":
-      return userRest(env, userId, `bills?id=eq.${args.id}`, { method: "DELETE" })
+    case "delete_bill": {
+      const choice = args.deletion_type
+      if (choice !== undefined && choice !== "skip_occurrence" && choice !== "end_series") {
+        throw new Error("deletion_type must be skip_occurrence or end_series.")
+      }
+      if (args.loan_paid_off !== undefined && typeof args.loan_paid_off !== "boolean") {
+        throw new Error("loan_paid_off must be a boolean.")
+      }
+      if (args.loan_paid_off === true && choice !== "end_series") {
+        throw new Error("A paid-off loan requires deletion_type end_series to stop all future bills.")
+      }
+      const billId = encodeURIComponent(String(args.id))
+      const rows = await userRest<BillRow[]>(
+        env, userId, `bills?id=eq.${billId}&select=id,series_id,due_day,recurrence_type,is_paid,updated_at`,
+      )
+      const bill = rows[0]
+      if (!bill) throw new Error("Bill not found.")
+      const recurring = (bill.recurrence_type !== null && bill.recurrence_type !== "none") || bill.series_id !== null
+      if (recurring && choice === undefined) {
+        throw new Error("Choose how to delete this recurring bill: set deletion_type to skip_occurrence to skip only this occurrence, or end_series to end the series. Use end_series when a loan is paid off.")
+      }
+      const action = choice ?? "skip_occurrence"
+      if (action === "skip_occurrence" && bill.is_paid) {
+        throw billDeletionError(new Error("paid_bill_preserved"))
+      }
+      // Pin the write to the bill that was read, so a concurrent change cannot
+      // turn a one-time deletion into deletion of a recurring bill.
+      const expected = typeof args.expected_updated_at === "string" ? args.expected_updated_at : bill.updated_at
+      return billWrite(() => userRpc(
+        env, userId,
+        action === "end_series" ? "end_bill_series" : "skip_bill_occurrence",
+        { p_bill_id: bill.id, p_expected_updated_at: expected },
+      ))
+    }
     case "create_income":
       return userRest(env, userId, "paychecks", {
         method: "POST",

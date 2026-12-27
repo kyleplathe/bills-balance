@@ -128,5 +128,18 @@
         <relationship name="account" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="Account" inverseName="importBatches" inverseEntity="Account"/>
         <relationship name="entries" optional="YES" toMany="YES" deletionRule="Nullify" destinationEntity="LedgerEntry" inverseName="importBatch" inverseEntity="LedgerEntry"/>
     </entity>
+    <entity name="BillDeletionRecord" representedClassName="NSManagedObject" syncable="YES" codeGenerationType="none">
+        <attribute name="id" optional="YES" attributeType="UUID"/>
+        <attribute name="kind" optional="YES" attributeType="String"/>
+        <attribute name="seriesId" optional="YES" attributeType="UUID"/>
+        <attribute name="billId" optional="YES" attributeType="UUID"/>
+        <attribute name="dueDay" optional="YES" attributeType="String"/>
+        <attribute name="name" optional="YES" attributeType="String"/>
+        <attribute name="amount" optional="YES" attributeType="String"/>
+        <attribute name="deletionType" optional="YES" attributeType="String"/>
+        <attribute name="deletedAt" optional="YES" attributeType="Date"/>
+        <attribute name="pendingUpload" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="NO"/>
+        <attribute name="migratedLegacy" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="NO"/>
+    </entity>
 </model>
 

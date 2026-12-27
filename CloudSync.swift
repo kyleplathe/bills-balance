@@ -108,6 +108,31 @@ enum CloudDirtySet {
     }
 }
 
+/// Captures sync metadata so a failed local deletion can be rolled back completely.
+enum CloudDeletionMetadata {
+    private static let keys = ["cloud.pendingDeletions", "cloud.dirtyRowIDs"]
+
+    static func capture() -> [String: Any] {
+        var result: [String: Any] = [:]
+        for key in keys {
+            if let value = UserDefaults.standard.object(forKey: key) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    static func restore(_ values: [String: Any]) {
+        for key in keys {
+            if let value = values[key] {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+    }
+}
+
 enum CloudLocalChange {
     static func markUnsynced(_ object: NSManagedObject) {
         if object.entity.attributesByName["updatedAt"] != nil {
@@ -347,7 +372,9 @@ enum CloudDeletionPush {
                 try await prepareParentDelete(entity: entity, id: id, remote: remote)
                 try await remote.deleteLiveRow(entity: entity, id: id)
             } catch {
-                try? await remote.revokeTombstone(entity: entity, id: id)
+                if entity != "bill" {
+                    try? await remote.revokeTombstone(entity: entity, id: id)
+                }
                 failures.append("Cloud sync deletion failed for \(entity) \(id): \(error.localizedDescription)")
                 continue
             }
@@ -410,8 +437,10 @@ enum CloudSyncMerge {
     static func shouldApplyRemoteTombstone(
         localUpdated: Date?,
         tombstoneDeletedAt: Date?,
-        hasUnpushedChanges: Bool
+        hasUnpushedChanges: Bool,
+        entity: String? = nil
     ) -> Bool {
+        if entity == "bill" { return true }
         guard let deleted = tombstoneDeletedAt else { return true }
         let local = localUpdated ?? .distantPast
         if hasUnpushedChanges && local > deleted { return false }
@@ -641,6 +670,9 @@ final class CloudSyncService: ObservableObject {
     private var didApplyRemote = false
     /// Set after a recovery OTP succeeds so a failed password update can retry without a new code.
     private var recoveryVerifiedEmail: String?
+    var onDeletionsPulled: (() -> Void)?
+    private let deletionResetKey = "cloud.permanentBillDeletions.v1"
+    private let seriesDeletionWatermarkKey = "cloud.billSeriesDeletionWatermark"
 
     private enum Trigger {
         case automatic
@@ -693,6 +725,8 @@ final class CloudSyncService: ObservableObject {
         let client = try requireClient()
         let session = try await client.auth.signIn(email: email, password: password)
         self.email = session.user.email ?? email
+        UserDefaults.standard.removeObject(forKey: deletionWatermarkKey)
+        UserDefaults.standard.removeObject(forKey: seriesDeletionWatermarkKey)
         status = "Signed in"
         lastError = nil
     }
@@ -859,6 +893,13 @@ final class CloudSyncService: ObservableObject {
         try apply(row, table: table, context: context)
     }
 
+    #if DEBUG
+    func applyRemoteDeletionForTesting(entity: String, id: UUID, deletedAt: Date?, context: NSManagedObjectContext) throws {
+        applyRemoteTombstone(entity: entity, id: id, deletedAt: deletedAt, context: context)
+        _ = try saveFromSync(context)
+    }
+    #endif
+
     func localCounts(context: NSManagedObjectContext) -> [(String, Int)] {
         [
             ("Accounts", count("Account", context: context)),
@@ -902,12 +943,30 @@ final class CloudSyncService: ObservableObject {
         return created
     }
 
+    #if DEBUG
+    var transportForTesting: ((String, String, Any?) throws -> (Int, Data))?
+
+    func runSyncForTesting(context: NSManagedObjectContext, fullUpload: Bool = false) async throws {
+        if fullUpload {
+            try await runUpload(context: context)
+        } else {
+            try await performSync(context: context)
+        }
+    }
+    #endif
+
     private func accessToken() async throws -> String {
+        #if DEBUG
+        if transportForTesting != nil { return "test-token" }
+        #endif
         let client = try requireClient()
         return try await client.auth.session.accessToken
     }
 
     private func userId() async throws -> String {
+        #if DEBUG
+        if transportForTesting != nil { return "00000000-0000-0000-0000-000000000001" }
+        #endif
         let client = try requireClient()
         return try await client.auth.session.user.id.uuidString.lowercased()
     }
@@ -975,13 +1034,15 @@ final class CloudSyncService: ObservableObject {
         let token = try await accessToken()
         let userId = try await userId()
         let pushCursor = pushWatermark
+        try await pullDeletions(context: context, token: token)
+        try await pushSeriesDeletions(context: context, token: token, userId: userId)
+        onDeletionsPulled?()
         var deletionError: Error?
         do {
-            try await pushDeletions(token: token, userId: userId)
+            try await pushDeletions(context: context, token: token, userId: userId)
         } catch {
             deletionError = error
         }
-        try await pullDeletions(context: context, token: token)
         var newestPush: Date?
         for table in CloudTable.all {
             try await pull(table, context: context, token: token)
@@ -1085,10 +1146,16 @@ final class CloudSyncService: ObservableObject {
             defaults.removeObject(forKey: pullWatermarkKey(table.remote))
         }
         defaults.removeObject(forKey: deletionWatermarkKey)
+        defaults.removeObject(forKey: seriesDeletionWatermarkKey)
         defaults.removeObject(forKey: pushWatermarkKey)
     }
 
     private func pullDeletions(context: NSManagedObjectContext, token: String) async throws {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: deletionResetKey) {
+            defaults.removeObject(forKey: deletionWatermarkKey)
+            defaults.removeObject(forKey: seriesDeletionWatermarkKey)
+        }
         let stored = storedDate(deletionWatermarkKey)
         let since = CloudSyncWatermark.pullSince(stored: stored)
         var afterID: String?
@@ -1112,20 +1179,92 @@ final class CloudSyncService: ObservableObject {
             guard let next = CloudSyncQuery.nextPageID(after: afterID, page: rows) else { break }
             afterID = next
         }
+
+        // Markers are permanent. Downloading the complete set also picks up markers
+        // uploaded late by a device that was offline.
+        afterID = nil
+        pages = 0
+        while pages < 10_000 {
+            pages += 1
+            let path = CloudSyncQuery.pullPath(table: "bill_series_deletions", since: nil, afterID: afterID)
+            let rows = try await get(path: path, token: token)
+            if rows.isEmpty { break }
+            let markers = rows.compactMap { BillSeriesDeletion(remote: $0) }
+            guard markers.count == rows.count else {
+                throw CloudSyncError.server("Could not read bill series deletions from the cloud.")
+            }
+            BillDeletionStore.discardMigratedMarkers(replacedBy: markers, context: context)
+            for marker in markers {
+                BillDeletionStore.stage(marker, context: context, pending: false)
+            }
+            if try saveFromSync(context) { didApplyRemote = true }
+            guard let next = CloudSyncQuery.nextPageID(after: afterID, page: rows) else { break }
+            afterID = next
+        }
+
+        BillDeletionStore.migrateLegacyStops(context: context)
+        BillDeletionStore.reconcile(context: context)
+        if try saveFromSync(context) { didApplyRemote = true }
+
         if let newest {
-            UserDefaults.standard.set(newest, forKey: deletionWatermarkKey)
+            defaults.set(newest, forKey: deletionWatermarkKey)
+        }
+        defaults.set(Date(), forKey: seriesDeletionWatermarkKey)
+        defaults.set(true, forKey: deletionResetKey)
+    }
+
+    private func pushSeriesDeletions(context: NSManagedObjectContext, token: String, userId: String) async throws {
+        BillDeletionStore.migrateLegacyStops(context: context)
+        let markers = BillDeletionStore.pendingMarkers(context)
+        var start = 0
+        while start < markers.count {
+            let end = min(start + 200, markers.count)
+            let chunk = Array(markers[start..<end])
+            try await send(
+                path: "bill_series_deletions?on_conflict=id",
+                method: "POST",
+                body: chunk.map { $0.payload(userId: userId) },
+                token: token,
+                prefer: "resolution=ignore-duplicates,return=minimal"
+            )
+            BillDeletionStore.markUploaded(kind: "series", ids: Set(chunk.map(\.id)), context: context)
+            _ = try saveFromSync(context)
+            start = end
         }
     }
 
-    private func pushDeletions(token: String, userId: String) async throws {
+    private func prepareBillUpload(context: NSManagedObjectContext, token: String, userId: String) async throws {
+        try await pullDeletions(context: context, token: token)
+        try await pushSeriesDeletions(context: context, token: token, userId: userId)
+        onDeletionsPulled?()
+    }
+
+    private func pushDeletions(context: NSManagedObjectContext, token: String, userId: String) async throws {
+        // Core Data is the durable record if the app stopped between saving a deletion
+        // and adding it to the upload queue.
+        for deletion in BillDeletionStore.pendingBillDeletions(context) {
+            let queued = CloudDeletionQueue.pending.contains {
+                $0["entity"] == "bill" && $0["id"]?.lowercased() == deletion.id.uuidString.lowercased()
+            }
+            if !queued {
+                CloudDeletionQueue.record(entity: "bill", id: deletion.id, deletedAt: deletion.deletedAt)
+            }
+        }
+        let pending = CloudDeletionQueue.pending
         let outcome = await CloudDeletionPush.push(
-            pending: CloudDeletionQueue.pending,
+            pending: pending,
             userId: userId,
             remote: LiveCloudDeletionRemote(service: self, token: token)
         )
         for id in outcome.clearedIDs {
             CloudDeletionQueue.clear(id)
         }
+        let clearedBills = Set(pending.compactMap { row -> UUID? in
+            guard row["entity"] == "bill", let id = row["id"], outcome.clearedIDs.contains(id) else { return nil }
+            return UUID(uuidString: id)
+        })
+        BillDeletionStore.markUploaded(kind: "bill", ids: clearedBills, context: context)
+        _ = try saveFromSync(context)
         if !outcome.failures.isEmpty {
             for message in outcome.failures {
                 print(message)
@@ -1204,9 +1343,19 @@ final class CloudSyncService: ObservableObject {
         let userId = try await userId()
         var counts: [String: Int] = [:]
         do {
+            try await prepareBillUpload(context: context, token: token, userId: userId)
+            var deletionError: Error?
+            do {
+                try await pushDeletions(context: context, token: token, userId: userId)
+            } catch {
+                deletionError = error
+            }
             for table in CloudTable.all {
                 status = "Uploading \(table.remote)…"
                 counts[table.remote] = try await pushBatch(table, context: context, token: token, userId: userId)
+            }
+            if let deletionError {
+                throw deletionError
             }
         } catch {
             let detail = error.localizedDescription
@@ -1255,6 +1404,22 @@ final class CloudSyncService: ObservableObject {
         status = text
     }
 
+    func waitForActiveSync() async {
+        if let activeSync {
+            _ = try? await activeSync.value
+        }
+    }
+
+    /// Refreshes deletion records before restoring a backup on a signed-in device.
+    func pullDeletionsBeforeImport(context: NSManagedObjectContext) async throws {
+        guard email != nil else { return }
+        if let activeSync {
+            _ = try? await activeSync.value
+        }
+        let token = try await accessToken()
+        try await pullDeletions(context: context, token: token)
+    }
+
     private func pullAll(context: NSManagedObjectContext, token: String) async throws {
         didApplyRemote = false
         try await pullDeletions(context: context, token: token)
@@ -1286,6 +1451,9 @@ final class CloudSyncService: ObservableObject {
 
     /// Full upload. Blank shells are left out so they cannot overwrite a good server row.
     private func pushBatch(_ table: CloudTable, context: NSManagedObjectContext, token: String, userId: String) async throws -> Int {
+        if table.remote == "bills" {
+            try await prepareBillUpload(context: context, token: token, userId: userId)
+        }
         let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
         let objects: [NSManagedObject]
         do {
@@ -1305,10 +1473,18 @@ final class CloudSyncService: ObservableObject {
                 throw CloudSyncError.server("Could not save local ids for \(table.local): \(error.localizedDescription)")
             }
         }
+        let deletions = BillDeletionStore.snapshot(context)
         let rows = objects.compactMap { object -> [String: Any]? in
-            if isUnappliedShell(object) { return nil }
+            if object.isDeleted || isUnappliedShell(object) { return nil }
+            if let bill = object as? Bill, deletions.block(bill) != nil {
+                removeBlockedBill(bill, context: context)
+                return nil
+            }
             if let id = object.value(forKey: "id") as? UUID, CloudDeletionQueue.contains(id) { return nil }
             return table.payload(object, userId)
+        }
+        if table.remote == "bills", context.hasChanges {
+            if try saveFromSync(context) { didApplyRemote = true }
         }
         if rows.contains(where: { ($0["id"] as? String)?.isEmpty != false }) {
             throw CloudSyncError.server("\(table.remote) has a row with no id, so nothing in that table was sent.")
@@ -1319,15 +1495,19 @@ final class CloudSyncService: ObservableObject {
         while start < rows.count {
             let end = min(start + size, rows.count)
             let chunk = Array(rows[start..<end])
-            try await send(
-                path: "\(table.remote)?on_conflict=id",
-                method: "POST",
-                body: chunk,
-                token: token,
-                prefer: "resolution=merge-duplicates,return=minimal"
-            )
-            CloudDirtySet.clear(payloads: chunk)
-            sent += chunk.count
+            if table.remote == "bills" {
+                sent += try await uploadBills(chunk, context: context, token: token)
+            } else {
+                try await send(
+                    path: "\(table.remote)?on_conflict=id",
+                    method: "POST",
+                    body: chunk,
+                    token: token,
+                    prefer: "resolution=merge-duplicates,return=minimal"
+                )
+                CloudDirtySet.clear(payloads: chunk)
+                sent += chunk.count
+            }
             start = end
             status = "Uploading \(table.remote): \(sent) of \(rows.count)"
         }
@@ -1342,6 +1522,9 @@ final class CloudSyncService: ObservableObject {
         userId: String,
         since watermark: Date?
     ) async throws -> Date? {
+        if table.remote == "bills" {
+            try await prepareBillUpload(context: context, token: token, userId: userId)
+        }
         let request = NSFetchRequest<NSManagedObject>(entityName: table.local)
         let objects: [NSManagedObject]
         do {
@@ -1351,8 +1534,13 @@ final class CloudSyncService: ObservableObject {
         }
         var pending: [(payload: [String: Any], stamp: Date?)] = []
         var newest: Date?
+        let deletions = BillDeletionStore.snapshot(context)
         for object in objects {
-            if isUnappliedShell(object) { continue }
+            if object.isDeleted || isUnappliedShell(object) { continue }
+            if let bill = object as? Bill, deletions.block(bill) != nil {
+                removeBlockedBill(bill, context: context)
+                continue
+            }
             let updatedAt = object.value(forKey: "updatedAt") as? Date
             let createdAt = object.value(forKey: "createdAt") as? Date
             let id = object.value(forKey: "id") as? UUID
@@ -1383,6 +1571,11 @@ final class CloudSyncService: ObservableObject {
             let end = min(start + size, pending.count)
             let chunk = Array(pending[start..<end])
             let payloads = chunk.map(\.payload)
+            if table.remote == "bills" {
+                _ = try await uploadBills(payloads, context: context, token: token)
+                start = end
+                continue
+            }
             do {
                 try await send(
                     path: "\(table.remote)?on_conflict=id",
@@ -1406,12 +1599,159 @@ final class CloudSyncService: ObservableObject {
         return newest
     }
 
+    private func localBill(_ id: UUID, context: NSManagedObjectContext) -> Bill? {
+        let request = NSFetchRequest<Bill>(entityName: "Bill")
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        request.fetchLimit = 1
+        return (try? context.fetch(request))?.first
+    }
+
+    /// Paid history preserved by the server stays local, but is not uploaded again.
+    private func removeBlockedBill(_ bill: Bill, context: NSManagedObjectContext) {
+        let state = BillDeletionStore.snapshot(context)
+        if bill.isPaid && !state.isDeleted(bill.id) {
+            if let id = bill.id { CloudDirtySet.clear(id) }
+            if state.block(bill) == .ended {
+                bill.recurrenceType = "none"
+                bill.recurrenceInterval = 0
+            }
+            return
+        }
+        BillDeletionStore.removeRemoteDeletedBill(bill, context: context)
+    }
+
+    private func handleBillRejection(
+        _ rejection: BillUploadRejection,
+        payload: [String: Any],
+        context: NSManagedObjectContext,
+        token: String
+    ) async throws {
+        guard let id = uuid(payload["id"]) else { return }
+        if rejection.reason == .deleted {
+            BillDeletionStore.stageTombstone(id, context: context, pending: false)
+        }
+        // Download the marker that caused the rejection so other local copies are removed too.
+        try await pullDeletions(context: context, token: token)
+
+        if let bill = localBill(id, context: context), !bill.isDeleted {
+            if rejection.reason == .deleted {
+                BillDeletionStore.removeRemoteDeletedBill(bill, context: context)
+            } else {
+                removeBlockedBill(bill, context: context)
+                if !bill.isDeleted && BillDeletionStore.snapshot(context).block(bill) == nil {
+                    // The server rejected this row even if the marker was not returned.
+                    if bill.isPaid {
+                        CloudDirtySet.clear(id)
+                    } else {
+                        BillDeletionStore.removeRemoteDeletedBill(bill, context: context)
+                    }
+                }
+            }
+        }
+        CloudDirtySet.clear(id)
+        if try saveFromSync(context) { didApplyRemote = true }
+    }
+
+    /// Uploads bills and removes rows rejected because they were deleted or blocked.
+    private func uploadBills(
+        _ payloads: [[String: Any]],
+        context: NSManagedObjectContext,
+        token: String
+    ) async throws -> Int {
+        var remaining = payloads
+        var sent = 0
+        while !remaining.isEmpty {
+            let state = BillDeletionStore.snapshot(context)
+            remaining = remaining.filter { payload in
+                let reason = state.block(
+                    billID: uuid(payload["id"]),
+                    seriesID: uuid(payload["series_id"]),
+                    day: payload["due_day"] as? String
+                )
+                if reason != nil, let id = uuid(payload["id"]), let bill = localBill(id, context: context) {
+                    removeBlockedBill(bill, context: context)
+                }
+                return reason == nil
+            }
+            if remaining.isEmpty { break }
+            do {
+                try await send(
+                    path: "bills?on_conflict=id",
+                    method: "POST",
+                    body: remaining,
+                    token: token,
+                    prefer: "resolution=merge-duplicates,return=minimal"
+                )
+                CloudDirtySet.clear(payloads: remaining)
+                sent += remaining.count
+                break
+            } catch CloudSyncError.billRejected(let rejection) {
+                if let rejectedID = rejection.billID,
+                   let index = remaining.firstIndex(where: { uuid($0["id"]) == rejectedID }) {
+                    let rejected = remaining.remove(at: index)
+                    try await handleBillRejection(rejection, payload: rejected, context: context, token: token)
+                } else if remaining.count == 1 {
+                    let rejected = remaining.removeFirst()
+                    try await handleBillRejection(rejection, payload: rejected, context: context, token: token)
+                } else {
+                    // Without an identifier, isolate the rejected rows by uploading individually.
+                    for payload in remaining {
+                        let before = BillDeletionStore.snapshot(context)
+                        if before.block(
+                            billID: uuid(payload["id"]),
+                            seriesID: uuid(payload["series_id"]),
+                            day: payload["due_day"] as? String
+                        ) != nil {
+                            if let id = uuid(payload["id"]), let bill = localBill(id, context: context) {
+                                removeBlockedBill(bill, context: context)
+                            }
+                            continue
+                        }
+                        let uploaded = try await pushOne(payload, table: .bills, context: context, token: token)
+                        if uploaded { sent += 1 }
+                    }
+                    remaining = []
+                }
+            } catch CloudSyncError.stale {
+                if remaining.count == 1 {
+                    _ = try await pushOne(remaining[0], table: .bills, context: context, token: token)
+                } else {
+                    for payload in remaining {
+                        if try await pushOne(payload, table: .bills, context: context, token: token) {
+                            sent += 1
+                        }
+                    }
+                }
+                remaining = []
+            }
+        }
+        if context.hasChanges {
+            if try saveFromSync(context) { didApplyRemote = true }
+        }
+        return sent
+    }
+
+    @discardableResult
     private func pushOne(
         _ payload: [String: Any],
         table: CloudTable,
         context: NSManagedObjectContext,
         token: String
-    ) async throws {
+    ) async throws -> Bool {
+        if table.remote == "bills" {
+            let state = BillDeletionStore.snapshot(context)
+            if state.block(
+                billID: uuid(payload["id"]),
+                seriesID: uuid(payload["series_id"]),
+                day: payload["due_day"] as? String
+            ) != nil {
+                if let id = uuid(payload["id"]), let bill = localBill(id, context: context) {
+                    removeBlockedBill(bill, context: context)
+                    if try saveFromSync(context) { didApplyRemote = true }
+                }
+                return false
+            }
+        }
         do {
             try await send(
                 path: "\(table.remote)?on_conflict=id",
@@ -1423,6 +1763,13 @@ final class CloudSyncService: ObservableObject {
             if let id = payload["id"] as? String {
                 CloudDirtySet.clear(id)
             }
+            return true
+        } catch CloudSyncError.billRejected(let rejection) {
+            guard table.remote == "bills" else {
+                throw CloudSyncError.billRejected(rejection)
+            }
+            try await handleBillRejection(rejection, payload: payload, context: context, token: token)
+            return false
         } catch CloudSyncError.stale {
             if let id = payload["id"] as? String {
                 let remote = try await get(path: "\(table.remote)?id=eq.\(id)&select=*", token: token)
@@ -1431,6 +1778,7 @@ final class CloudSyncService: ObservableObject {
                 }
                 CloudDirtySet.clear(id)
             }
+            return false
         } catch {
             let rowID = payload["id"] as? String ?? ""
             print("Cloud sync push failed for \(table.remote) \(rowID): \(error.localizedDescription)")
@@ -1440,7 +1788,35 @@ final class CloudSyncService: ObservableObject {
 
     private func apply(_ row: [String: Any], table: CloudTable, context: NSManagedObjectContext) throws {
         guard let id = uuid(row["id"]) else { return }
-        if let deletedAt = CloudDeletionQueue.deletedAt(for: id) {
+        if table.remote == "bills" {
+            let state = BillDeletionStore.snapshot(context)
+            let remoteDay = (row["due_day"] as? String).map { String($0.prefix(10)) }
+                ?? BillDeletionStore.day(CloudSyncDates.parse(row["due_date"]))
+            let remoteBlock = state.block(billID: id, seriesID: uuid(row["series_id"]), day: remoteDay)
+            let local = localBill(id, context: context)
+            let localBlock = local.flatMap { state.block($0) }
+
+            if state.isDeleted(id) {
+                if let local { BillDeletionStore.removeRemoteDeletedBill(local, context: context) }
+                CloudDirtySet.clear(id)
+                return
+            }
+            if remoteBlock != nil || localBlock != nil {
+                let remotePaid = row["is_paid"] as? Bool ?? false
+                if !remotePaid {
+                    if let local {
+                        if local.isPaid && localBlock != nil {
+                            removeBlockedBill(local, context: context)
+                        } else {
+                            BillDeletionStore.removeRemoteDeletedBill(local, context: context)
+                        }
+                    }
+                    CloudDirtySet.clear(id)
+                    return
+                }
+                // Preserve paid history that exists on the server after a series ended.
+            }
+        } else if let deletedAt = CloudDeletionQueue.deletedAt(for: id) {
             let remoteUpdated = CloudSyncDates.parse(row["updated_at"]) ?? .distantPast
             if remoteUpdated > deletedAt {
                 CloudDeletionQueue.clear(id.uuidString)
@@ -1460,6 +1836,21 @@ final class CloudSyncService: ObservableObject {
             hasUnpushedChanges: dirty
         ) else { return }
         table.apply(row, object, context)
+        if let bill = object as? Bill {
+            let state = BillDeletionStore.snapshot(context)
+            if bill.seriesId == nil, let series = state.resolvedSeries(for: bill) {
+                bill.seriesId = series
+            }
+            let ids = state.identities(billID: bill.id, seriesID: bill.seriesId)
+            let ended = state.markers.contains {
+                $0.deletionType == .endSeries &&
+                ($0.seriesId.map { ids.contains($0) } ?? false)
+            }
+            if ended && (bill.recurrenceType ?? "none") != "none" {
+                bill.recurrenceType = "none"
+                bill.recurrenceInterval = 0
+            }
+        }
         if dirty {
             CloudDirtySet.clear(id)
         }
@@ -1483,6 +1874,11 @@ final class CloudSyncService: ObservableObject {
 
     private func applyRemoteTombstone(entity: String, id: UUID, deletedAt: Date?, context: NSManagedObjectContext) {
         let name = CloudTable.localName(forDeletion: entity)
+        if entity == "bill" {
+            BillDeletionStore.stageTombstone(id, deletedAt: deletedAt ?? Date(), context: context, pending: false)
+            CloudDirtySet.clear(id)
+            BillDeletionStore.cancelNotifications(for: id)
+        }
         let request = NSFetchRequest<NSManagedObject>(entityName: name)
         request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
         request.fetchLimit = 1
@@ -1491,10 +1887,15 @@ final class CloudSyncService: ObservableObject {
         guard CloudSyncMerge.shouldApplyRemoteTombstone(
             localUpdated: localUpdated,
             tombstoneDeletedAt: deletedAt,
-            hasUnpushedChanges: CloudDirtySet.contains(id)
+            hasUnpushedChanges: CloudDirtySet.contains(id),
+            entity: entity
         ) else { return }
-        context.delete(object)
-        CloudDirtySet.clear(id)
+        if let bill = object as? Bill {
+            BillDeletionStore.removeRemoteDeletedBill(bill, context: context)
+        } else {
+            context.delete(object)
+            CloudDirtySet.clear(id)
+        }
     }
 
     private func fetchOrInsert(_ entity: String, id: UUID, context: NSManagedObjectContext) throws -> (NSManagedObject, Bool) {
@@ -1537,6 +1938,35 @@ final class CloudSyncService: ObservableObject {
     }
 
     private func request(path: String, method: String, body: Any?, token: String, prefer: String?) async throws -> Data {
+        let data: Data
+        let code: Int
+        #if DEBUG
+        if let transportForTesting {
+            (code, data) = try transportForTesting(path, method, body)
+        } else {
+            (code, data) = try await networkRequest(path: path, method: method, body: body, token: token, prefer: prefer)
+        }
+        #else
+        (code, data) = try await networkRequest(path: path, method: method, body: body, token: token, prefer: prefer)
+        #endif
+        if !(200..<300).contains(code), let rejection = BillUploadRejection.parse(data) {
+            throw CloudSyncError.billRejected(rejection)
+        }
+        if code == 409 || code == 400 {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            if text.contains("P0001") || text.contains("stale_write") {
+                throw CloudSyncError.stale
+            }
+        }
+        guard (200..<300).contains(code) else {
+            let text = String(data: data, encoding: .utf8) ?? "Sync failed"
+            let clipped = text.count > 600 ? String(text.prefix(600)) : text
+            throw CloudSyncError.server("HTTP \(code) \(method) /rest/v1/\(path): \(clipped)")
+        }
+        return data
+    }
+
+    private func networkRequest(path: String, method: String, body: Any?, token: String, prefer: String?) async throws -> (Int, Data) {
         guard let key = SupabaseConfig.anonKey else { throw CloudSyncError.notConfigured }
         let url = try restURL(path: path)
         var request = URLRequest(url: url)
@@ -1553,19 +1983,7 @@ final class CloudSyncService: ObservableObject {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 500
-        if code == 409 || code == 400 {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            if text.contains("P0001") || text.contains("stale_write") {
-                throw CloudSyncError.stale
-            }
-        }
-        guard (200..<300).contains(code) else {
-            let text = String(data: data, encoding: .utf8) ?? "Sync failed"
-            let clipped = text.count > 600 ? String(text.prefix(600)) : text
-            throw CloudSyncError.server("HTTP \(code) \(method) /rest/v1/\(path): \(clipped)")
-        }
-        return data
+        return ((response as? HTTPURLResponse)?.statusCode ?? 500, data)
     }
 
     private func jsonProblem(_ value: Any, path: String = "body") -> String? {
@@ -1595,9 +2013,36 @@ final class CloudSyncService: ObservableObject {
 
 }
 
+struct BillUploadRejection: Equatable {
+    var reason: BillBlockReason
+    var billID: UUID?
+
+    static func parse(_ data: Data) -> BillUploadRejection? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let code = json["code"] as? String ?? ""
+        let message = json["message"] as? String ?? ""
+        let reason: BillBlockReason
+        switch code {
+        case "BD001": reason = .deleted
+        case "BD002": reason = .skipped
+        case "BD003": reason = .ended
+        default:
+            switch message {
+            case "bill_deleted": reason = .deleted
+            case "bill_occurrence_skipped": reason = .skipped
+            case "bill_series_ended": reason = .ended
+            default: return nil
+            }
+        }
+        let detail = json["details"] as? String
+        return BillUploadRejection(reason: reason, billID: detail.flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+    }
+}
+
 enum CloudSyncError: LocalizedError {
     case notConfigured
     case stale
+    case billRejected(BillUploadRejection)
     case badURL
     case server(String)
 
@@ -1605,6 +2050,12 @@ enum CloudSyncError: LocalizedError {
         switch self {
         case .notConfigured: return "Add the Supabase anon key before signing in."
         case .stale: return "A newer copy is already in the cloud."
+        case .billRejected(let rejection):
+            switch rejection.reason {
+            case .deleted: return "This bill was permanently deleted."
+            case .skipped: return "This bill occurrence was skipped."
+            case .ended: return "This bill series has ended."
+            }
         case .badURL: return "The Supabase URL is not valid."
         case .server(let message): return message
         }
@@ -1719,7 +2170,17 @@ private struct CloudTable {
         object.setValue(uuid(row["id"]), forKey: "id")
         object.setValue(row["name"], forKey: "name")
         object.setValue(decimal(row["amount"]), forKey: "amount")
-        object.setValue(date(row["due_date"]) ?? date(row["due_day"]), forKey: "dueDate")
+        let remoteDate = date(row["due_date"])
+        if let dueDay = row["due_day"] as? String, !dueDay.isEmpty {
+            let calendarDay = String(dueDay.prefix(10))
+            if let remoteDate, BillDeletionStore.day(remoteDate) == calendarDay {
+                object.setValue(remoteDate, forKey: "dueDate")
+            } else {
+                object.setValue(BillDeletionStore.date(fromDay: calendarDay) ?? remoteDate, forKey: "dueDate")
+            }
+        } else {
+            object.setValue(remoteDate, forKey: "dueDate")
+        }
         object.setValue(row["is_paid"] as? Bool ?? false, forKey: "isPaid")
         object.setValue(date(row["paid_date"]), forKey: "paidDate")
         object.setValue(row["notes"], forKey: "notes")

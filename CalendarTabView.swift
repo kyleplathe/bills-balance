@@ -594,6 +594,7 @@ struct CalendarTabView: View {
                 .sorted { $0.date < $1.date }
         }
         
+        let deletions = billViewModel.deletionSnapshot()
         for bill in sourceBills {
             guard
                 let recurrenceType = bill.recurrenceType,
@@ -618,7 +619,12 @@ struct CalendarTabView: View {
                     let day = calendar.startOfDay(for: nextDate)
                     let identifier = occurrenceIdentifier(for: bill, on: nextDate)
                     let hasActual = seriesKey.flatMap { actualDatesBySeries[$0]?.contains(day) } ?? false
-                    if !hasActual && !existingIdentifiers.contains(identifier) {
+                    let blocked = deletions.seriesBlock(
+                        billID: nil,
+                        seriesID: deletions.resolvedSeries(for: bill) ?? bill.seriesId ?? bill.id,
+                        day: BillDeletionStore.day(nextDate)
+                    ) != nil
+                    if !hasActual && !blocked && !existingIdentifiers.contains(identifier) {
                         occurrences.append(BillOccurrence(id: identifier, bill: bill, date: nextDate, isProjected: true))
                         existingIdentifiers.insert(identifier)
                     }

@@ -847,9 +847,9 @@ final class CloudSyncApplyTests: XCTestCase {
         let billTombstone = CloudDeletionQueue.pending.first { $0["entity"] == "bill" && $0["id"]?.lowercased() == billID.uuidString.lowercased() }
         let entryTombstone = CloudDeletionQueue.pending.first { $0["entity"] == "ledger_entry" && $0["id"]?.lowercased() == entryID.uuidString.lowercased() }
         XCTAssertNotNil(billTombstone?["deleted_at"])
-        XCTAssertNotNil(entryTombstone?["deleted_at"])
+        XCTAssertNil(entryTombstone)
         XCTAssertFalse(CloudSyncPush.shouldUpload(id: billID, isDirty: false, updatedAt: Date(), createdAt: Date(), since: nil))
-        XCTAssertFalse(CloudSyncPush.shouldUpload(id: entryID, isDirty: false, updatedAt: Date(), createdAt: Date(), since: nil))
+
 
         try CloudSyncService.shared.applyRemoteRow(
             [
@@ -871,7 +871,8 @@ final class CloudSyncApplyTests: XCTestCase {
         let restoredBills = try context.fetch(NSFetchRequest<Bill>(entityName: "Bill")).filter { $0.id == billID }
         let restoredEntries = try context.fetch(NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry")).filter { $0.id == entryID }
         XCTAssertTrue(restoredBills.isEmpty)
-        XCTAssertTrue(restoredEntries.isEmpty)
+        XCTAssertEqual(restoredEntries.count, 1)
+        XCTAssertNil(restoredEntries.first?.bill)
     }
 
     func testDeletingAnAccountQueuesCascadedLedgerTombstones() throws {

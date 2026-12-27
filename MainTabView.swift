@@ -26,6 +26,7 @@ enum ScreenshotLaunch {
 }
 
 struct MainTabView: View {
+    @EnvironmentObject private var billViewModel: BillViewModel
     @EnvironmentObject private var appLockManager: AppLockManager
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: Int = ScreenshotLaunch.initialTab
@@ -34,6 +35,7 @@ struct MainTabView: View {
     var body: some View {
         tabContent
             .hideTopScrollEdgeEffect()
+            .billDeletionErrorAlert(billViewModel)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     appLockManager.lockIfNeeded()

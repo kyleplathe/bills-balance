@@ -27,6 +27,8 @@ struct AccountExportPayload: Codable {
     var paychecks: [ExportedPaycheck]?
     var customCategories: [String]?
     var creditCards: [String]?
+    var billSeriesDeletions: [BillSeriesDeletion]? = nil
+    var deletedBills: [DeletedBill]? = nil
 }
 
 struct ExportedAccount: Codable {
@@ -105,7 +107,8 @@ enum AccountExportService {
         bills: [Bill] = [],
         paychecks: [Paycheck] = [],
         customCategories: [String] = [],
-        creditCards: [String] = []
+        creditCards: [String] = [],
+        context: NSManagedObjectContext? = nil
     ) -> AccountExportPayload {
         let exportedAccounts = accounts.map { account -> ExportedAccount in
             let entries = (account.ledgerEntries as? Set<LedgerEntry> ?? [])
@@ -184,7 +187,9 @@ enum AccountExportService {
             )
         }
 
-        return AccountExportPayload(
+        let sourceContext = context ?? bills.first?.managedObjectContext
+            ?? accounts.first?.managedObjectContext ?? paychecks.first?.managedObjectContext
+        var payload = AccountExportPayload(
             version: currentVersion,
             exportedAt: Date(),
             accounts: exportedAccounts,
@@ -193,6 +198,14 @@ enum AccountExportService {
             customCategories: customCategories,
             creditCards: creditCards
         )
+        if let sourceContext {
+            let state = BillDeletionStore.snapshot(sourceContext)
+            payload.billSeriesDeletions = state.markers.sorted { $0.id.uuidString < $1.id.uuidString }
+            payload.deletedBills = state.deletedBills
+                .map { DeletedBill(id: $0.key, deletedAt: $0.value) }
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+        }
+        return payload
     }
 
     static func jsonData(from payload: AccountExportPayload) throws -> Data {
@@ -207,7 +220,8 @@ enum AccountExportService {
         bills: [Bill] = [],
         paychecks: [Paycheck] = [],
         customCategories: [String] = [],
-        creditCards: [String] = []
+        creditCards: [String] = [],
+        context: NSManagedObjectContext? = nil
     ) throws -> URL {
         guard !accounts.isEmpty || !bills.isEmpty || !paychecks.isEmpty else {
             throw AccountExportError.noAccounts
@@ -217,7 +231,8 @@ enum AccountExportService {
             bills: bills,
             paychecks: paychecks,
             customCategories: customCategories,
-            creditCards: creditCards
+            creditCards: creditCards,
+            context: context
         )
         let data = try jsonData(from: payload)
         let formatter = DateFormatter()
@@ -320,6 +335,18 @@ enum AccountExportService {
 
     @discardableResult
     static func importPayload(_ payload: AccountExportPayload, context: NSManagedObjectContext) throws -> Int {
+        BillDeletionStore.migrateLegacyStops(context: context)
+        let known = BillDeletionStore.snapshot(context)
+        let knownMarkers = Set(known.markers.map(\.id))
+        for marker in payload.billSeriesDeletions ?? [] where !knownMarkers.contains(marker.id) {
+            BillDeletionStore.stage(marker, context: context, pending: true)
+        }
+        for deletion in payload.deletedBills ?? [] where !known.isDeleted(deletion.id) {
+            BillDeletionStore.stageTombstone(deletion.id, deletedAt: deletion.deletedAt, context: context, pending: true)
+        }
+        BillDeletionStore.reconcile(context: context)
+        let deletionState = BillDeletionStore.snapshot(context)
+
         var imported = 0
         var existing: [Account] = []
         let request = NSFetchRequest<Account>(entityName: "Account")
@@ -407,9 +434,18 @@ enum AccountExportService {
             let existingBillIDs = Set(existingBills.compactMap(\.id))
 
             for exported in bills {
+                let reason = deletionState.block(
+                    billID: exported.id,
+                    seriesID: exported.seriesId,
+                    day: BillDeletionStore.day(exported.dueDate)
+                )
+                if let reason {
+                    // Keep paid history, but never restore a specifically deleted bill ID.
+                    if reason == .deleted || !exported.isPaid { continue }
+                }
                 let bill: Bill
                 if existingBillIDs.contains(exported.id),
-                   let match = existingBills.first(where: { $0.id == exported.id }) {
+                   let match = existingBills.first(where: { $0.id == exported.id && !$0.isDeleted }) {
                     bill = match
                 } else {
                     bill = Bill(context: context)
@@ -426,9 +462,13 @@ enum AccountExportService {
                 bill.category = exported.category
                 bill.autoPay = exported.autoPay
                 bill.paymentCard = exported.paymentCard
-                bill.recurrenceType = exported.recurrenceType
-                bill.recurrenceInterval = exported.recurrenceInterval
-                bill.seriesId = exported.seriesId
+                bill.seriesId = exported.seriesId ?? deletionState.resolvedSeries(for: bill)
+                let ids = deletionState.identities(billID: exported.id, seriesID: bill.seriesId)
+                let ended = deletionState.markers.contains {
+                    $0.deletionType == .endSeries && ($0.seriesId.map { ids.contains($0) } ?? false)
+                }
+                bill.recurrenceType = ended ? "none" : exported.recurrenceType
+                bill.recurrenceInterval = ended ? 0 : exported.recurrenceInterval
                 bill.trackInBitcoinFlag = exported.trackInBitcoin
                 bill.updatedAt = exported.updatedAt ?? Date()
                 if let accountId = exported.accountId {
@@ -489,6 +529,16 @@ enum AccountExportService {
 
         if context.hasChanges {
             try context.save()
+        }
+        for deletion in BillDeletionStore.pendingBillDeletions(context) {
+            if !CloudDeletionQueue.pending.contains(where: {
+                $0["entity"] == "bill" && $0["id"]?.lowercased() == deletion.id.uuidString.lowercased()
+            }) {
+                CloudDeletionQueue.record(entity: "bill", id: deletion.id, deletedAt: deletion.deletedAt)
+            }
+        }
+        if !(payload.billSeriesDeletions ?? []).isEmpty || !(payload.deletedBills ?? []).isEmpty {
+            CloudLocalChange.enqueuePush()
         }
         return imported
     }
