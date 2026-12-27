@@ -6,7 +6,7 @@
 - Sample data includes income, recent spending, and upcoming bills so Activity is not empty.
 - Onboarding and the App Store listing describe the Grok-friendly checkbook and available balance ahead of bank settlement.
 
-## Unreleased
+## 1.2.0
 
 - Account detail keeps the newest month open and collapses older months, so the ledger is not one long scroll.
 - Activity Month separates consumer sales tax paid from business sales tax paid, and keeps both behind a collapsed summary. The tax expense report labels its quarterly totals as business sales tax paid.

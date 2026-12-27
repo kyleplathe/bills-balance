@@ -56,6 +56,10 @@ Activity reports use the system Week / Month / Year picker. Recent transfers sho
 
 Connect Grok to the same books you keep on this device. After you sign in and upload, create a pairing code in Manage Accounts. Grok can then check balances, upcoming bills, and available money so you stay ahead of what the bank has not settled yet. Sample data now includes recent spending so Activity has something to show. Cloud sync, card reports, and Schedule C totals are included.
 
+## What’s New (1.2.0)
+
+Balance opens on grouped account lists, with a switch back to account chips. Bills, Balance, Calendar, and Activity share the updated layout, filters, and charts. Tax reports add editing, profit and loss, and quarterly business sales tax. Account detail keeps the newest month open and collapses older months. Deleted bills and ended recurring series stay deleted after syncing or restoring a backup.
+
 ## What’s New (1.1.1)
 
 Fixes a visual glitch on the Bills tab where the "All paid" badge could pulse underneath once every bill for the month was paid. Includes Grok pairing, cloud sync, card reports, and Schedule C totals.
