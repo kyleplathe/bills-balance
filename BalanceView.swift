@@ -76,9 +76,6 @@ struct BalanceView: View {
                         if !propertyAndLoanAccounts.isEmpty {
                             propertyAndLoansSection
                         }
-                        if cashChipAccounts.isEmpty {
-                            CloudSyncStatusLabel(alignment: .trailing)
-                        }
                         LedgerScopeChip(scope: scopeBinding, compact: true)
                             .padding(.top, 2)
                     }
@@ -310,7 +307,7 @@ struct BalanceView: View {
 
     private var currentBalanceChip: some View {
         ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true, prominent: true) {
-            VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 TabView(selection: $balanceChipPage) {
                     currentBalancePage
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -328,8 +325,12 @@ struct BalanceView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(height: BalanceChipMetrics.pageHeight)
+                Spacer(minLength: 0)
+                CloudSyncStatusLabel(color: .white.opacity(0.78))
                 balanceChipPageDots
+                    .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
@@ -501,29 +502,12 @@ struct BalanceView: View {
     
     private var accountsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    accountsTitle
-                    Spacer(minLength: 4)
-                    if accountPagerTotalPages > 1 {
-                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
-                    }
-                    CloudSyncStatusLabel(alignment: .trailing)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
-                        accountsTitle
-                        Spacer(minLength: 4)
-                        CloudSyncStatusLabel(alignment: .trailing)
-                    }
-                    if accountPagerTotalPages > 1 {
-                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-            }
+            accountsTitle
             accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
+            if accountPagerTotalPages > 1 {
+                pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .padding(.top, 6)
     }
@@ -574,8 +558,6 @@ struct BalanceView: View {
                         Spacer(minLength: 4)
                         if !propertyAndLoansExpanded {
                             propertyAndLoansSummaryText
-                        } else if propertyPagerTotalPages > 1 {
-                            pageDots(total: propertyPagerTotalPages, selected: propertyAccountPage)
                         }
                     }
                     Image(systemName: "chevron.right")
@@ -603,7 +585,7 @@ struct BalanceView: View {
             if propertyAndLoansExpanded {
                 accountChipPager(accounts: propertyAndLoanAccounts, page: $propertyAccountPage)
                     .transition(.opacity)
-                if dynamicTypeSize.isAccessibilitySize && propertyPagerTotalPages > 1 {
+                if propertyPagerTotalPages > 1 {
                     pageDots(total: propertyPagerTotalPages, selected: propertyAccountPage)
                         .frame(maxWidth: .infinity)
                 }
