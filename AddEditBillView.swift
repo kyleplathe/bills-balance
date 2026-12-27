@@ -173,6 +173,7 @@ struct AddEditBillView: View {
             } message: { message in
                 Text(message)
             }
+            .billDeletionErrorAlert(billViewModel)
             .alert("Delete Scope", isPresented: $showDeleteScopeAlert) {
                 Button("This Bill Only", role: .destructive) {
                     deleteBill(scope: .thisBillOnly)
@@ -410,17 +411,19 @@ struct AddEditBillView: View {
             return
         }
 
+        let deleted: Bool
         switch scope {
         case .thisBillOnly:
             if (bill.recurrenceType ?? "none") != "none" {
-                billViewModel.deleteBillOccurrenceOnly(bill)
+                deleted = billViewModel.deleteBillOccurrenceOnly(bill)
             } else {
-                billViewModel.deleteBill(bill)
+                deleted = billViewModel.deleteBill(bill)
             }
         case .allFutureBills:
-            billViewModel.deleteRecurringBillAndFuture(bill)
+            deleted = billViewModel.deleteRecurringBillAndFuture(bill)
         }
 
+        guard deleted else { return }
         HapticManager.shared.billDeleted()
         dismiss()
     }

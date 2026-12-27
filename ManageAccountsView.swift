@@ -355,7 +355,8 @@ struct ManageAccountsView: View {
                 bills: allBills,
                 paychecks: allPaychecks,
                 customCategories: categoryManager.customCategories,
-                creditCards: cardManager.cards
+                creditCards: cardManager.cards,
+                context: context
             )
             exportShareItem = ShareFileItem(url: url)
         } catch {
@@ -376,6 +377,9 @@ struct ManageAccountsView: View {
                     }
                     defer { url.stopAccessingSecurityScopedResource() }
                     let data = try Data(contentsOf: url)
+                    try await CloudSyncService.shared.pullDeletionsBeforeImport(
+                        context: PersistenceController.shared.container.viewContext
+                    )
                     let count = try accountViewModel.importAccounts(from: data)
                     await MainActor.run {
                         billViewModel.fetchBills()

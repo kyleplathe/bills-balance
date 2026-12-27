@@ -688,7 +688,6 @@ final class RecurrenceCoreDataTests: XCTestCase {
             CloudDeletionQueue.clear(currentID.uuidString)
             CloudDeletionQueue.clear(laterID.uuidString)
             CloudDeletionQueue.clear(entryID.uuidString)
-            RecurringSeriesStop.clear(series)
         }
 
         billViewModel.deleteRecurringBillAndFuture(current)
@@ -706,7 +705,9 @@ final class RecurrenceCoreDataTests: XCTestCase {
         let queued = CloudDeletionQueue.pending
         XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == currentID.uuidString && $0["deleted_at"] != nil })
         XCTAssertTrue(queued.contains { $0["entity"] == "bill" && $0["id"] == laterID.uuidString && $0["deleted_at"] != nil })
-        XCTAssertTrue(queued.contains { $0["entity"] == "ledger_entry" && $0["id"] == entryID.uuidString && $0["deleted_at"] != nil })
+        XCTAssertFalse(queued.contains { $0["entity"] == "ledger_entry" && $0["id"] == entryID.uuidString })
+        let ledger = try context.fetch(NSFetchRequest<LedgerEntry>(entityName: "LedgerEntry"))
+        XCTAssertEqual(ledger.first(where: { $0.id == entryID })?.amount, NSDecimalNumber(value: 40))
         XCTAssertFalse(queued.contains { $0["id"] == earlier.id?.uuidString })
 
         remaining.first?.recurrenceType = "monthly"
@@ -722,7 +723,6 @@ final class RecurrenceCoreDataTests: XCTestCase {
         let today = calendar.startOfDay(for: Date())
         let earlierDate = calendar.date(byAdding: .month, value: -1, to: today)!
         let series = UUID()
-        defer { RecurringSeriesStop.clear(series) }
         let context = persistence.container.viewContext
 
         guard let current = billViewModel.addBill(name: "Affirm.com", amount: 27, dueDate: today, recurrenceType: "monthly", recurrenceInterval: 1) else {
@@ -765,16 +765,13 @@ final class RecurrenceCoreDataTests: XCTestCase {
         try persistence.container.viewContext.save()
 
         billViewModel.deleteRecurringBillAndFuture(bill)
-        XCTAssertFalse(bill.isDeleted)
-        XCTAssertEqual(bill.recurrenceType, "none")
-        XCTAssertEqual(bill.recurrenceInterval, Int16(0))
+        XCTAssertTrue(bill.isDeleted || bill.managedObjectContext == nil)
 
         billViewModel.fetchBills()
         let request = NSFetchRequest<Bill>(entityName: "Bill")
         request.predicate = NSPredicate(format: "name == %@", "Spotify")
         let all = try persistence.container.viewContext.fetch(request)
-        XCTAssertEqual(all.count, 1)
-        XCTAssertEqual(all.first?.recurrenceType, "none")
+        XCTAssertTrue(all.isEmpty)
     }
 
     func testEnsureUpcomingCreatesNextWhenSeriesIdMissing() throws {

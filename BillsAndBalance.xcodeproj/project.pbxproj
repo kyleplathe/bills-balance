@@ -33,6 +33,7 @@
 		DE61A20B2FDC910B004756CF /* ActivityShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61A10B2FDC910B004756CF /* ActivityShareSheet.swift */; };
 		DE61B2022FDC9202004756CF /* MoneyLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61B1022FDC9202004756CF /* MoneyLogicTests.swift */; };
 		DE61B4022FDC9204004756CF /* CloudSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61B3022FDC9203004756CF /* CloudSyncTests.swift */; };
+		AB1000032FDC0001004756CF /* BillDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000042FDC0001004756CF /* BillDeletionTests.swift */; };
 		DE61B6022FDC9206004756CF /* BitcoinDeflationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61B5022FDC9205004756CF /* BitcoinDeflationTests.swift */; };
 		DE61C2012FDC9302004756CF /* CSVSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61C1012FDC9301004756CF /* CSVSupport.swift */; };
 		DE61D2012FDC9401004756CF /* StrikeCSVParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE61D1012FDC9401004756CF /* StrikeCSVParser.swift */; };
@@ -85,6 +86,7 @@
 		E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100112FDC0001004756CF /* LedgerKind.swift */; };
 		E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100122FDC0001004756CF /* LedgerFields.swift */; };
 		E5E100232FDC0001004756CF /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100132FDC0001004756CF /* CloudSync.swift */; };
+		AB1000012FDC0001004756CF /* BillDeletionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000022FDC0001004756CF /* BillDeletionStore.swift */; };
 		E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100142FDC0001004756CF /* CloudSyncViews.swift */; };
 		E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */; };
 /* End PBXBuildFile section */
@@ -129,6 +131,7 @@
 		DE61B1012FDC9201004756CF /* BillsAndBalanceTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BillsAndBalanceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE61B1022FDC9202004756CF /* MoneyLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyLogicTests.swift; sourceTree = "<group>"; };
 		DE61B3022FDC9203004756CF /* CloudSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncTests.swift; sourceTree = "<group>"; };
+		AB1000042FDC0001004756CF /* BillDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillDeletionTests.swift; sourceTree = "<group>"; };
 		DE61B5022FDC9205004756CF /* BitcoinDeflationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitcoinDeflationTests.swift; sourceTree = "<group>"; };
 		DE61C1012FDC9301004756CF /* CSVSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVSupport.swift; sourceTree = "<group>"; };
 		DE61D1012FDC9401004756CF /* StrikeCSVParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrikeCSVParser.swift; sourceTree = "<group>"; };
@@ -182,6 +185,7 @@
 		E5E100112FDC0001004756CF /* LedgerKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerKind.swift; sourceTree = "<group>"; };
 		E5E100122FDC0001004756CF /* LedgerFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerFields.swift; sourceTree = "<group>"; };
 		E5E100132FDC0001004756CF /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		AB1000022FDC0001004756CF /* BillDeletionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BillDeletionStore.swift; sourceTree = "<group>"; };
 		E5E100142FDC0001004756CF /* CloudSyncViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncViews.swift; sourceTree = "<group>"; };
 		E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaxExpenseReportView.swift; sourceTree = "<group>"; };
 		E5E100162FDC0001004756CF /* BillsAndBalance 2.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "BillsAndBalance 2.xcdatamodel"; sourceTree = "<group>"; };
@@ -248,6 +252,7 @@
 				E5E100112FDC0001004756CF /* LedgerKind.swift */,
 				E5E100122FDC0001004756CF /* LedgerFields.swift */,
 				E5E100132FDC0001004756CF /* CloudSync.swift */,
+				AB1000022FDC0001004756CF /* BillDeletionStore.swift */,
 				E5E100142FDC0001004756CF /* CloudSyncViews.swift */,
 				A1B2C3012FDCB001004756CF /* GrokPairing.swift */,
 				E5E100152FDC0001004756CF /* TaxExpenseReportView.swift */,
@@ -380,6 +385,7 @@
 			children = (
 				DE61B1022FDC9202004756CF /* MoneyLogicTests.swift */,
 				DE61B3022FDC9203004756CF /* CloudSyncTests.swift */,
+				AB1000042FDC0001004756CF /* BillDeletionTests.swift */,
 				DE61B5022FDC9205004756CF /* BitcoinDeflationTests.swift */,
 				A1B2C3212FDCB001004756CF /* GrokPairingTests.swift */,
 			);
@@ -545,6 +551,7 @@
 				E5E100212FDC0001004756CF /* LedgerKind.swift in Sources */,
 				E5E100222FDC0001004756CF /* LedgerFields.swift in Sources */,
 				E5E100232FDC0001004756CF /* CloudSync.swift in Sources */,
+				AB1000012FDC0001004756CF /* BillDeletionStore.swift in Sources */,
 				E5E100242FDC0001004756CF /* CloudSyncViews.swift in Sources */,
 				A1B2C3112FDCB001004756CF /* GrokPairing.swift in Sources */,
 				E5E100252FDC0001004756CF /* TaxExpenseReportView.swift in Sources */,
@@ -575,6 +582,7 @@
 			files = (
 				DE61B2022FDC9202004756CF /* MoneyLogicTests.swift in Sources */,
 				DE61B4022FDC9204004756CF /* CloudSyncTests.swift in Sources */,
+				AB1000032FDC0001004756CF /* BillDeletionTests.swift in Sources */,
 				DE61B6022FDC9206004756CF /* BitcoinDeflationTests.swift in Sources */,
 				A1B2C3312FDCB001004756CF /* GrokPairingTests.swift in Sources */,
 			);
