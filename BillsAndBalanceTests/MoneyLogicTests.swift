@@ -2953,3 +2953,123 @@ final class RecentTransactionsScopeTests: XCTestCase {
     }
 }
 
+final class BalanceAccountGroupingTests: XCTestCase {
+    private func snapshot(
+        type: String?,
+        currency: String = "USD",
+        balance: Decimal,
+        hidden: Bool = false,
+        scope: String? = "personal"
+    ) -> BalanceAccountGrouping.Snapshot {
+        BalanceAccountGrouping.Snapshot(
+            type: type,
+            currencyCode: currency,
+            balance: balance,
+            isHidden: hidden,
+            scope: scope
+        )
+    }
+
+    func testCashGroupIncludesSpendableUSDAccounts() {
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "checking", currencyCode: "USD"), .cash)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "savings", currencyCode: "USD"), .cash)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "cash", currencyCode: "USD"), .cash)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "digital wallet", currencyCode: "USD"), .cash)
+    }
+
+    func testInvestmentsAndBitcoinStayOutOfCash() {
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "investment", currencyCode: "USD"), .investmentsAndBitcoin)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "digital wallet", currencyCode: "BTC"), .investmentsAndBitcoin)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "investment", currencyCode: "BTC"), .investmentsAndBitcoin)
+    }
+
+    func testDebtAndPropertyKeepTheirOwnGroups() {
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "credit", currencyCode: "USD"), .debt)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "loan", currencyCode: "USD"), .debt)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "installment loan", currencyCode: "USD"), .debt)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "real estate", currencyCode: "USD"), .property)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "property", currencyCode: "USD"), .property)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "mortgage", currencyCode: "USD"), .property)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "mortgage", currencyCode: "BTC"), .property)
+        XCTAssertEqual(BalanceAccountGrouping.group(type: "credit", currencyCode: "BTC"), .debt)
+    }
+
+    func testGroupedAccountsKeepInputOrderAndSkipEmptyGroups() {
+        let accounts = [
+            snapshot(type: "checking", balance: 100),
+            snapshot(type: "credit", balance: -40),
+            snapshot(type: "savings", balance: 50),
+            snapshot(type: "mortgage", balance: -200)
+        ]
+        let grouped = BalanceAccountGrouping.grouped(accounts)
+        XCTAssertEqual(grouped.map(\.group), [.cash, .debt, .property])
+        XCTAssertEqual(grouped[0].accounts.map(\.type), ["checking", "savings"])
+    }
+
+    func testPersonalAndBusinessScopeFilterVisibleAccounts() {
+        let accounts = [
+            snapshot(type: "checking", balance: 100, scope: "personal"),
+            snapshot(type: "checking", balance: 80, scope: nil),
+            snapshot(type: "checking", balance: 60, scope: "business"),
+            snapshot(type: "savings", balance: 20, hidden: true, scope: "personal")
+        ]
+
+        let personal = BalanceAccountGrouping.visibleSnapshots(accounts, scope: .personal, includeHidden: false)
+        XCTAssertEqual(personal.map(\.balance), [100, 80])
+
+        let business = BalanceAccountGrouping.visibleSnapshots(accounts, scope: .business, includeHidden: false)
+        XCTAssertEqual(business.map(\.balance), [60])
+
+        let allVisible = BalanceAccountGrouping.visibleSnapshots(accounts, scope: .all, includeHidden: false)
+        XCTAssertEqual(allVisible.map(\.balance), [100, 80, 60])
+    }
+
+    func testInactiveAccountsStayVisibleWhenRequestedButLeaveTotals() {
+        let accounts = [
+            snapshot(type: "checking", balance: 100, scope: "personal"),
+            snapshot(type: "checking", balance: 40, hidden: true, scope: "personal"),
+            snapshot(type: "credit", balance: -25, hidden: true, scope: "personal")
+        ]
+
+        let shown = BalanceAccountGrouping.visibleSnapshots(accounts, scope: .personal, includeHidden: true)
+        XCTAssertEqual(shown.count, 3)
+
+        let cash = shown.filter { BalanceAccountGrouping.group(type: $0.type, currencyCode: $0.currencyCode) == .cash }
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .cash, accounts: cash), 100)
+
+        let debt = shown.filter { BalanceAccountGrouping.group(type: $0.type, currencyCode: $0.currencyCode) == .debt }
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .debt, accounts: debt), 0)
+    }
+
+    func testDebtTotalIsNegativeAmountOwed() {
+        let accounts = [
+            snapshot(type: "credit", balance: -120),
+            snapshot(type: "installment loan", balance: 80),
+            snapshot(type: "loan", balance: -15)
+        ]
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .debt, accounts: accounts), -215)
+    }
+
+    func testPropertyTotalUsesNetWorthOfHomesAndMortgages() {
+        let accounts = [
+            snapshot(type: "real estate", balance: 400_000),
+            snapshot(type: "mortgage", balance: -250_000),
+            snapshot(type: "property", balance: 50_000, hidden: true)
+        ]
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .property, accounts: accounts), 150_000)
+    }
+
+    func testBusinessScopeDoesNotMixPersonalTotals() {
+        let accounts = [
+            snapshot(type: "checking", balance: 100, scope: "personal"),
+            snapshot(type: "checking", balance: 70, scope: "business"),
+            snapshot(type: "investment", balance: 30, scope: "business")
+        ]
+        let business = BalanceAccountGrouping.visibleSnapshots(accounts, scope: .business, includeHidden: false)
+        let grouped = BalanceAccountGrouping.grouped(business)
+        XCTAssertEqual(grouped.map(\.group), [.cash, .investmentsAndBitcoin])
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .cash, accounts: grouped[0].accounts), 70)
+        XCTAssertEqual(BalanceAccountGrouping.total(for: .investmentsAndBitcoin, accounts: grouped[1].accounts), 30)
+    }
+}
+

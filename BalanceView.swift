@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-private enum BalancePrivacy {
+enum BalancePrivacy {
     static let placeholder = "$••••••"
 }
 
@@ -38,7 +38,12 @@ struct BalanceView: View {
     @State private var selectedAccount: Account?
     @State private var showInactiveAccounts = false
     @AppStorage("hideBalances") private var hideBalances = false
+    @AppStorage("balanceAccountsView") private var balanceAccountsView = "list"
     @AppStorage("balancePropertyAndLoansExpanded") private var propertyAndLoansExpanded = false
+    @AppStorage("balanceGroup.cash.expanded") private var cashGroupExpanded = true
+    @AppStorage("balanceGroup.investmentsAndBitcoin.expanded") private var investmentsGroupExpanded = true
+    @AppStorage("balanceGroup.debt.expanded") private var debtGroupExpanded = false
+    @AppStorage("balanceGroup.property.expanded") private var propertyGroupExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingTransfer = false
@@ -46,9 +51,12 @@ struct BalanceView: View {
     @State private var propertyAccountPage = 0
     @State private var balanceChipPage = 0
     @State private var showingCreditCardList = false
+    @State private var showingAllTransactions = false
     @State private var activityChartAppeared = false
     @State private var selectedRecentTransaction: LedgerEntry?
     @State private var recentTransactionRows: [LedgerEntry] = []
+    @State private var cashShowsAllAccounts = false
+    @State private var investmentsShowsAllAccounts = false
     
     var body: some View {
         NavigationStack {
@@ -62,32 +70,29 @@ struct BalanceView: View {
 
     private var balanceScroll: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 12) {
                 if accountViewModel.accounts.isEmpty {
                     CloudSyncStatusLabel()
                     emptyStateView
                 } else {
-                    VStack(spacing: 14) {
-                        summaryGrid
-                        if !cashChipAccounts.isEmpty {
-                            accountsSection
-                        }
-                        if !propertyAndLoanAccounts.isEmpty {
-                            propertyAndLoansSection
-                        }
-                        if cashChipAccounts.isEmpty {
-                            CloudSyncStatusLabel(alignment: .trailing)
-                        }
-                        LedgerScopeChip(scope: scopeBinding, compact: true)
-                            .padding(.top, 2)
+                    LedgerScopeChip(scope: scopeBinding, compact: false)
+                    summaryGrid
+                    accountsHeader
+                    if visibleAccounts.isEmpty {
+                        scopeEmptyState
+                    } else if showsAccountChips {
+                        chipsAccountsContent
+                    } else {
+                        listAccountsContent
                     }
                     recentTransactionsSection
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 36)
         }
+        .safeAreaPadding(.bottom, 28)
         .background(DashboardBackground())
         .refreshable {
             await CloudSyncService.shared.syncFromUser(
@@ -148,6 +153,18 @@ struct BalanceView: View {
             .navigationDestination(isPresented: $showingCreditCardList) {
                 CreditCardsListView(accounts: inScopeCreditAccounts)
             }
+            .navigationDestination(isPresented: $showingAllTransactions) {
+                BalanceAllTransactionsView(
+                    scope: reportsViewModel.ledgerScope,
+                    includeHidden: showInactiveAccounts,
+                    onSelect: { entry in
+                        selectedRecentTransaction = entry
+                    }
+                )
+                .environmentObject(accountViewModel)
+                .environmentObject(bitcoinPriceService)
+                .environmentObject(categoryManager)
+            }
             .sheet(item: Binding(
                 get: { selectedRecentTransaction.map { LedgerEntrySheetItem($0) } },
                 set: { selectedRecentTransaction = $0?.entry }
@@ -199,6 +216,8 @@ struct BalanceView: View {
             .onChange(of: reportsViewModel.ledgerScope) { _, _ in
                 currentAccountPage = 0
                 propertyAccountPage = 0
+                cashShowsAllAccounts = false
+                investmentsShowsAllAccounts = false
                 reloadRecentTransactions()
             }
             .onChange(of: cashChipAccounts.count) { _, _ in
@@ -283,6 +302,25 @@ struct BalanceView: View {
                 .padding(.top, 40)
         }
     }
+
+    private var scopeEmptyState: some View {
+        Text(scopeEmptyMessage)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+    }
+
+    private var scopeEmptyMessage: String {
+        switch reportsViewModel.ledgerScope {
+        case .all:
+            return "No accounts to display."
+        case .personal:
+            return "No personal accounts."
+        case .business:
+            return "No business accounts."
+        }
+    }
     
     // MARK: - Summary Chip Cards
 
@@ -290,6 +328,17 @@ struct BalanceView: View {
         Binding(
             get: { reportsViewModel.ledgerScope },
             set: { reportsViewModel.setLedgerScope($0) }
+        )
+    }
+
+    private var showsAccountChips: Bool {
+        balanceAccountsView == "chips"
+    }
+
+    private var accountsViewBinding: Binding<String> {
+        Binding(
+            get: { showsAccountChips ? "chips" : "list" },
+            set: { balanceAccountsView = $0 == "chips" ? "chips" : "list" }
         )
     }
 
@@ -308,7 +357,7 @@ struct BalanceView: View {
     }
 
     private var currentBalanceChip: some View {
-        ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true, prominent: true) {
+        ChipCard(verticalPadding: 12, horizontalPadding: 14, fillHeight: true, prominent: true) {
             VStack(spacing: 8) {
                 TabView(selection: $balanceChipPage) {
                     currentBalancePage
@@ -329,6 +378,19 @@ struct BalanceView: View {
                 .frame(height: BalanceChipMetrics.pageHeight)
                 balanceChipPageDots
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                toggleBalancePrivacy()
+            } label: {
+                Image(systemName: hideBalances ? "eye.slash" : "eye")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(hideBalances ? "Show balances" : "Hide balances")
         }
     }
 
@@ -395,7 +457,7 @@ struct BalanceView: View {
             .privacySensitive()
 
             FittedChipLine(
-                text: creditCardsSubtitle,
+                text: displayedCreditCardsSubtitle,
                 maxSize: 13,
                 minSize: 10,
                 weight: .regular,
@@ -466,7 +528,7 @@ struct BalanceView: View {
         Button {
             showingReports = true
         } label: {
-            ChipCard(verticalPadding: 14, horizontalPadding: 14, fillHeight: true) {
+            ChipCard(verticalPadding: 12, horizontalPadding: 14, fillHeight: true) {
                 VStack(alignment: .leading, spacing: 4) {
                     FittedChipLine(
                         text: activityChipTitle,
@@ -487,7 +549,8 @@ struct BalanceView: View {
 
                     CompactWalletStackedCategoryBarChart(
                         period: activityPeriod,
-                        appeared: activityChartAppeared
+                        appeared: activityChartAppeared,
+                        redactsValues: hideBalances
                     )
                 }
             }
@@ -497,34 +560,223 @@ struct BalanceView: View {
     }
     
     // MARK: - Accounts Section
+
+    private var accountsHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                accountsTitle
+                Spacer(minLength: 4)
+                CloudSyncStatusLabel(alignment: .trailing)
+                accountsViewPicker
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 10) {
+                    accountsTitle
+                    Spacer(minLength: 4)
+                    CloudSyncStatusLabel(alignment: .trailing)
+                }
+                accountsViewPicker
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private var accountsViewPicker: some View {
+        Picker("Accounts view", selection: accountsViewBinding) {
+            Text("List").tag("list")
+            Text("Chips").tag("chips")
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .frame(maxWidth: 148)
+        .accessibilityLabel("Accounts view")
+    }
+    
+    private var chipsAccountsContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !cashChipAccounts.isEmpty {
+                accountsSection
+            }
+            if !propertyAndLoanAccounts.isEmpty {
+                propertyAndLoansSection
+            }
+        }
+    }
+
+    private var listAccountsContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(listAccountGroups, id: \.group.id) { item in
+                listGroupSection(group: item.group, accounts: item.accounts)
+            }
+        }
+    }
+
+    private var listAccountGroups: [(group: BalanceAccountGroup, accounts: [Account])] {
+        var buckets: [BalanceAccountGroup: [Account]] = [:]
+        for account in visibleAccounts {
+            let group = BalanceAccountGrouping.group(type: account.type, currencyCode: account.currencyCode)
+            buckets[group, default: []].append(account)
+        }
+        return BalanceAccountGroup.allCases.compactMap { group in
+            guard let accounts = buckets[group], !accounts.isEmpty else { return nil }
+            return (group, accounts)
+        }
+    }
+
+    private func listGroupSection(group: BalanceAccountGroup, accounts: [Account]) -> some View {
+        let expanded = isGroupExpanded(group)
+        let previewLimit = group.previewLimit
+        let showsAll = groupShowsAll(group)
+        let visibleRows: [Account] = {
+            guard expanded, let previewLimit, !showsAll, accounts.count > previewLimit else {
+                return expanded ? accounts : []
+            }
+            return Array(accounts.prefix(previewLimit))
+        }()
+        let hiddenCount = max(0, accounts.count - (previewLimit ?? accounts.count))
+        let total = listGroupTotal(group: group, accounts: accounts)
+        let totalText = hideBalances ? BalancePrivacy.placeholder : total.formatted(.currency(code: "USD"))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                HapticManager.shared.buttonTapped()
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                    setGroupExpanded(group, !expanded)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(group.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        if !expanded {
+                            Text("\(accounts.count) Account\(accounts.count == 1 ? "" : "s")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Text(totalText)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(total < 0 && !hideBalances ? Color.red : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .privacySensitive()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(group.title)
+            .accessibilityValue(
+                expanded
+                    ? "Expanded, \(hideBalances ? "total hidden" : totalText)"
+                    : "Collapsed, \(accounts.count) accounts, \(hideBalances ? "total hidden" : totalText)"
+            )
+            .accessibilityHint(expanded ? "Collapses this group" : "Expands this group")
+            .accessibilityAddTraits(.isHeader)
+
+            if expanded {
+                ForEach(Array(visibleRows.enumerated()), id: \.element.objectID) { index, account in
+                    Divider()
+                        .padding(.leading, 54)
+                    BalanceAccountListRow(account: account, hideBalances: hideBalances) {
+                        selectedAccount = account
+                        showingAccountDetail = true
+                    }
+                }
+
+                if let previewLimit, accounts.count > previewLimit {
+                    Divider()
+                        .padding(.leading, 54)
+                    Button {
+                        HapticManager.shared.buttonTapped()
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                            setGroupShowsAll(group, !showsAll)
+                        }
+                    } label: {
+                        Text(showsAll ? "Show fewer" : "Show \(hiddenCount) more")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Brand.action)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showsAll ? "Show fewer \(group.title) accounts" : "Show \(hiddenCount) more \(group.title) accounts")
+                }
+            }
+        }
+        .background(DashboardCardBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func isGroupExpanded(_ group: BalanceAccountGroup) -> Bool {
+        switch group {
+        case .cash: return cashGroupExpanded
+        case .investmentsAndBitcoin: return investmentsGroupExpanded
+        case .debt: return debtGroupExpanded
+        case .property: return propertyGroupExpanded
+        }
+    }
+
+    private func setGroupExpanded(_ group: BalanceAccountGroup, _ expanded: Bool) {
+        switch group {
+        case .cash: cashGroupExpanded = expanded
+        case .investmentsAndBitcoin: investmentsGroupExpanded = expanded
+        case .debt: debtGroupExpanded = expanded
+        case .property: propertyGroupExpanded = expanded
+        }
+    }
+
+    private func groupShowsAll(_ group: BalanceAccountGroup) -> Bool {
+        switch group {
+        case .cash: return cashShowsAllAccounts
+        case .investmentsAndBitcoin: return investmentsShowsAllAccounts
+        case .debt, .property: return true
+        }
+    }
+
+    private func setGroupShowsAll(_ group: BalanceAccountGroup, _ showsAll: Bool) {
+        switch group {
+        case .cash: cashShowsAllAccounts = showsAll
+        case .investmentsAndBitcoin: investmentsShowsAllAccounts = showsAll
+        case .debt, .property: break
+        }
+    }
+
+    private func listGroupTotal(group: BalanceAccountGroup, accounts: [Account]) -> Decimal {
+        BalanceAccountGrouping.total(
+            for: group,
+            accounts: accounts.map { account in
+                BalanceAccountGrouping.Snapshot(
+                    type: account.type,
+                    currencyCode: account.currencyCode,
+                    balance: usdLedgerBalance(for: account),
+                    isHidden: account.isHiddenFlag,
+                    scope: account.accountScope
+                )
+            }
+        )
+    }
     
     private var accountsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    accountsTitle
-                    Spacer(minLength: 4)
-                    if accountPagerTotalPages > 1 {
-                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
-                    }
-                    CloudSyncStatusLabel(alignment: .trailing)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
-                        accountsTitle
-                        Spacer(minLength: 4)
-                        CloudSyncStatusLabel(alignment: .trailing)
-                    }
-                    if accountPagerTotalPages > 1 {
-                        pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
+            if accountPagerTotalPages > 1 {
+                pageDots(total: accountPagerTotalPages, selected: currentAccountPage)
+                    .frame(maxWidth: .infinity)
             }
             accountChipPager(accounts: cashChipAccounts, page: $currentAccountPage)
         }
-        .padding(.top, 6)
     }
 
     private var accountsTitle: some View {
@@ -608,7 +860,6 @@ struct BalanceView: View {
                 }
             }
         }
-        .padding(.top, cashChipAccounts.isEmpty ? 4 : 0)
     }
 
     private var propertyAndLoansTitle: some View {
@@ -715,9 +966,17 @@ struct BalanceView: View {
         let transactions = recentTransactionRows.filter { $0.account != nil }
         return Group {
             if !transactions.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Recent")
-                        .font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Recent")
+                            .font(.title3.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Button("See all") {
+                            showingAllTransactions = true
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityHint("Shows all transactions for the selected scope")
+                    }
                     
                     VStack(spacing: 0) {
                         ForEach(Array(transactions.enumerated()), id: \.element.objectID) { index, entry in
@@ -732,7 +991,8 @@ struct BalanceView: View {
                                     showsRunningBalance: false,
                                     showsAccountInSubtitle: true,
                                     showsReconcileControl: false,
-                                    comfortable: true,
+                                    comfortable: false,
+                                    hidesAmounts: hideBalances,
                                     onReconcile: { entry in
                                         HapticManager.shared.buttonTapped()
                                         selectedRecentTransaction = entry
@@ -742,7 +1002,7 @@ struct BalanceView: View {
                                     selectedRecentTransaction = entry
                                 }
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 11)
+                                .padding(.vertical, 8)
                             }
                         }
                     }
@@ -759,7 +1019,10 @@ struct BalanceView: View {
     }
     
     private var activityAccessibilityLabel: String {
-        "\(activityChipTitle). Opens reports."
+        if hideBalances {
+            return "\(activityChipTitle), amounts hidden. Opens reports."
+        }
+        return "\(activityChipTitle). Opens reports."
     }
 
     private var activityChipTitle: String {
@@ -777,7 +1040,9 @@ struct BalanceView: View {
     }
 
     private var activityChipSpendingText: String {
-        periodSpendingTotal.formatted(.currency(code: "USD"))
+        hideBalances
+            ? BalancePrivacy.placeholder
+            : periodSpendingTotal.formatted(.currency(code: "USD"))
     }
 
     private var periodSpendingTotal: Decimal {
@@ -896,6 +1161,14 @@ struct BalanceView: View {
             combinedLimit: combinedCreditLimit,
             cardCount: inScopeCreditAccounts.count
         )
+    }
+
+    private var displayedCreditCardsSubtitle: String {
+        if hideBalances {
+            let count = inScopeCreditAccounts.count
+            return count == 1 ? "1 Card" : "\(count) Cards"
+        }
+        return creditCardsSubtitle
     }
 
     private var displayedCreditOwed: String {
@@ -1067,6 +1340,7 @@ private enum AccountChipLayout {
 private struct AccountChipCard: View {
     @EnvironmentObject private var accountViewModel: AccountViewModel
     @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
+    @AppStorage("hideBalances") private var hideBalances = false
     let account: Account
     let onTap: () -> Void
 
@@ -1087,7 +1361,7 @@ private struct AccountChipCard: View {
     }
 
     private var balanceColor: Color {
-        if prefersBitcoin {
+        if hideBalances || prefersBitcoin {
             return .white
         }
         return usdBalance < 0 ? Color(red: 1.0, green: 0.45, blue: 0.45) : .white
@@ -1159,6 +1433,9 @@ private struct AccountChipCard: View {
     }
 
     private var displayedBalance: String {
+        if hideBalances {
+            return BalancePrivacy.placeholder
+        }
         if prefersBitcoin {
             return bitcoinPrimaryText
         }
@@ -1167,6 +1444,9 @@ private struct AccountChipCard: View {
 
     private var accessibilityBalanceLabel: String {
         let name = account.name ?? "Account"
+        if hideBalances {
+            return "\(name), balance hidden"
+        }
         return "\(name), \(displayedBalance)"
     }
 
@@ -1185,6 +1465,226 @@ private struct AccountChipCard: View {
 
     private func formatUSD(_ balance: Decimal) -> String {
         AccountChipMoney.usd.string(from: balance as NSDecimalNumber) ?? "$\(balance)"
+    }
+}
+
+private struct BalanceAccountListRow: View {
+    @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let account: Account
+    let hideBalances: Bool
+    let onTap: () -> Void
+
+    private var prefersBitcoin: Bool {
+        account.currencyCode == "BTC"
+            && AccountCurrencyPreference.prefersBitcoin(for: account.id)
+    }
+
+    private var ledgerBalance: Decimal {
+        accountViewModel.totalBalance(for: account)
+    }
+
+    private var usdBalance: Decimal {
+        if account.currencyCode == "BTC" {
+            return bitcoinPriceService.convertBTCToUSD(ledgerBalance)
+        }
+        return ledgerBalance
+    }
+
+    private var displayedBalance: String {
+        if hideBalances {
+            return BalancePrivacy.placeholder
+        }
+        if prefersBitcoin {
+            let btc = ledgerBalance
+            let format = account.btcDisplayFormat ?? "sats"
+            let body = MoneyFormatting.displayString(forBTC: abs(btc), displayFormat: format)
+            let sign = btc < 0 ? "-" : ""
+            if format == "sats" {
+                return "\(sign)\(body) sats"
+            }
+            return "\(sign)₿\(body)"
+        }
+        return usdBalance.formatted(.currency(code: "USD"))
+    }
+
+    private var balanceColor: Color {
+        if hideBalances {
+            return .secondary
+        }
+        let amount = prefersBitcoin ? ledgerBalance : usdBalance
+        return amount < 0 ? Color.red : .primary
+    }
+
+    private var subtitle: String {
+        let typeTitle = BalanceAccountListRow.typeTitle(account.type)
+        let scopeTitle = account.accountScope == "business" ? "Business" : "Personal"
+        return "\(typeTitle) · \(scopeTitle)"
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                Image(systemName: Self.iconName(for: account.type))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Brand.navy, Color(red: 25 / 255, green: 91 / 255, blue: 166 / 255)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(account.name ?? "Account")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        if account.isHiddenFlag {
+                            Image(systemName: "eye.slash")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                }
+
+                Spacer(minLength: 8)
+
+                Text(displayedBalance)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(balanceColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .privacySensitive()
+
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(account.isHiddenFlag ? 0.7 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var accessibilityLabel: String {
+        let name = account.name ?? "Account"
+        if hideBalances {
+            return "\(name), \(subtitle), balance hidden"
+        }
+        return "\(name), \(subtitle), \(displayedBalance)"
+    }
+
+    private static func typeTitle(_ type: String?) -> String {
+        switch (type ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "checking": return "Checking"
+        case "savings": return "Savings"
+        case "credit": return "Credit"
+        case "cash": return "Cash"
+        case "investment": return "Investment"
+        case "digital wallet": return "Digital Wallet"
+        case "real estate", "property": return "Real Estate"
+        case "mortgage": return "Mortgage"
+        case "installment loan", "loan": return "Installment Loan"
+        default: return type?.capitalized ?? "Account"
+        }
+    }
+
+    private static func iconName(for type: String?) -> String {
+        switch (type ?? "").lowercased() {
+        case "checking": return "building.columns"
+        case "savings": return "banknote"
+        case "credit": return "creditcard"
+        case "cash": return "dollarsign.circle"
+        case "investment": return "chart.line.uptrend.xyaxis"
+        case "digital wallet": return "wallet.pass"
+        case "real estate", "property": return "house"
+        case "mortgage", "loan", "installment loan": return "building.2"
+        default: return "building.columns"
+        }
+    }
+}
+
+private struct BalanceAllTransactionsView: View {
+    @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
+    @EnvironmentObject private var categoryManager: CategoryManager
+    let scope: LedgerScope
+    let includeHidden: Bool
+    let onSelect: (LedgerEntry) -> Void
+    @AppStorage("hideBalances") private var hideBalances = false
+    @State private var entries: [LedgerEntry] = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if entries.isEmpty {
+                    Text("No transactions in this scope.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 20)
+                } else {
+                    ForEach(Array(entries.enumerated()), id: \.element.objectID) { index, entry in
+                        if let account = entry.account {
+                            if index > 0 {
+                                Divider()
+                                    .padding(.horizontal, 16)
+                            }
+                            TransactionRow(
+                                entry: entry,
+                                account: account,
+                                showsRunningBalance: false,
+                                showsAccountInSubtitle: true,
+                                showsReconcileControl: false,
+                                comfortable: false,
+                                hidesAmounts: hideBalances,
+                                onReconcile: { _ in onSelect(entry) }
+                            ) {
+                                onSelect(entry)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .background(DashboardBackground())
+        .navigationTitle("Transactions")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .onChange(of: accountViewModel.ledgerRevision) { _, _ in
+            reload()
+        }
+    }
+
+    private func reload() {
+        entries = accountViewModel.recentTransactions(
+            limit: 10_000,
+            daysBack: nil,
+            scope: scope,
+            includeHidden: includeHidden
+        ).filter { $0.account != nil }
     }
 }
 
@@ -1263,4 +1763,3 @@ private struct CreditCardsListView: View {
         return CreditCardTotals.owed(balance: usd).formatted(.currency(code: "USD"))
     }
 }
-

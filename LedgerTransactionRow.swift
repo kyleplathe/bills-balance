@@ -17,6 +17,8 @@ struct TransactionRow: View {
     var showsAccountInSubtitle: Bool = false
     var showsReconcileControl: Bool = true
     var comfortable: Bool = false
+    /// When true, amounts stay masked. Other screens leave the default so rows still show values.
+    var hidesAmounts: Bool = false
     let onReconcile: (LedgerEntry) -> Void
     let onTap: () -> Void
     
@@ -163,6 +165,33 @@ struct TransactionRow: View {
         }
         return parts.isEmpty ? nil : parts.joined(separator: " • ")
     }
+
+    private var displayedAmountText: String {
+        if hidesAmounts {
+            return BalancePrivacy.placeholder
+        }
+        return (entry.isCredit ? "+ " : "- ") + formattedAmount
+    }
+
+    private var displayedRunningBalanceText: String {
+        hidesAmounts ? BalancePrivacy.placeholder : formattedRunningBalance
+    }
+
+    private var accessibilityLabelText: String {
+        var parts = [displayTitle]
+        if let subtitleText {
+            parts.append(subtitleText)
+        }
+        if hidesAmounts {
+            parts.append("Amount hidden")
+        } else {
+            parts.append((entry.isCredit ? "Credit " : "Debit ") + formattedAmount)
+            if showsRunningBalance && entry.isReconciledFlag {
+                parts.append("Balance \(formattedRunningBalance)")
+            }
+        }
+        return parts.joined(separator: ", ")
+    }
     
     var body: some View {
         HStack(alignment: .center, spacing: comfortable ? 10 : 16) {
@@ -226,27 +255,31 @@ struct TransactionRow: View {
             Spacer(minLength: 12)
             
             VStack(alignment: .trailing, spacing: 1) {
-                Text((entry.isCredit ? "+ " : "- ") + formattedAmount)
+                Text(displayedAmountText)
                     .font(comfortable ? .system(.body, design: .rounded, weight: .semibold) : .subheadline.weight(.semibold))
-                    .foregroundColor(entry.isCredit ? .green : .red)
+                    .foregroundColor(hidesAmounts ? .secondary : (entry.isCredit ? .green : .red))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .privacySensitive()
                 
                 if showsRunningBalance && entry.isReconciledFlag {
-                    Text(formattedRunningBalance)
+                    Text(displayedRunningBalanceText)
                         .font(.caption2)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .privacySensitive()
                 }
             }
             .layoutPriority(1)
-            .id("\(entry.objectID)-\(bitcoinPriceService.showInBitcoin)")
+            .id("\(entry.objectID)-\(bitcoinPriceService.showInBitcoin)-\(hidesAmounts)")
         }
         .contentShape(Rectangle())
         .onTapGesture {
             onTap()
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabelText)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 accountViewModel.toggleReconciled(for: entry)

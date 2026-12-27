@@ -333,6 +333,7 @@ struct CompactWalletStackedCategoryBarChart: View {
     @EnvironmentObject private var reportsViewModel: ReportsViewModel
     let period: ReportsViewModel.WalletPeriod
     let appeared: Bool
+    var redactsValues: Bool = false
 
     private var categoryBreakdown: [(period: String, categories: [(name: String, amount: Decimal)])] {
         reportsViewModel.ensureBalanceActivityCache()
@@ -362,16 +363,19 @@ struct CompactWalletStackedCategoryBarChart: View {
                     Spacer(minLength: 4)
                 }
 
-                let value = actualValue(for: periodData)
-                let hasValue = value > 0
-                let height = hasValue ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
+                let value = redactsValues ? 0 : actualValue(for: periodData)
+                let hasValue = redactsValues || value > 0
+                let height: CGFloat = {
+                    if redactsValues { return chartHeight * 0.42 }
+                    return value > 0 ? max(8, chartHeight * CGFloat(value / maxValue)) : 0
+                }()
 
                 WalletActivityBar(
                     width: barWidth,
                     barHeight: height,
                     chartHeight: chartHeight,
-                    categories: periodData.categories,
-                    isPlaceholder: !hasValue,
+                    categories: redactsValues ? [] : periodData.categories,
+                    isPlaceholder: redactsValues || !hasValue,
                     appeared: appeared,
                     delay: Double(index) * 0.04,
                     showsTrack: true
