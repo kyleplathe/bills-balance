@@ -1344,10 +1344,18 @@ final class CloudSyncService: ObservableObject {
         var counts: [String: Int] = [:]
         do {
             try await prepareBillUpload(context: context, token: token, userId: userId)
-            try await pushDeletions(context: context, token: token, userId: userId)
+            var deletionError: Error?
+            do {
+                try await pushDeletions(context: context, token: token, userId: userId)
+            } catch {
+                deletionError = error
+            }
             for table in CloudTable.all {
                 status = "Uploading \(table.remote)…"
                 counts[table.remote] = try await pushBatch(table, context: context, token: token, userId: userId)
+            }
+            if let deletionError {
+                throw deletionError
             }
         } catch {
             let detail = error.localizedDescription
@@ -1394,6 +1402,12 @@ final class CloudSyncService: ObservableObject {
         uploadSummary = text
         lastError = nil
         status = text
+    }
+
+    func waitForActiveSync() async {
+        if let activeSync {
+            _ = try? await activeSync.value
+        }
     }
 
     /// Refreshes deletion records before restoring a backup on a signed-in device.

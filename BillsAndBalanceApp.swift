@@ -131,6 +131,7 @@ struct BillsAndBalanceApp: App {
                 await CloudSyncService.shared.syncAutomatically(
                     context: persistenceController.container.viewContext
                 )
+                await CloudSyncService.shared.waitForActiveSync()
                 // Offline or signed out: continue using the locally cached deletion markers.
                 bootstrap.billViewModel?.finishInitialDeletionSync()
             }
