@@ -846,7 +846,7 @@ struct UsdBtcActivityCard: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DashboardCardBackground())
+            .background(activitySnapshotChrome)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Bitcoin Deflation")
@@ -876,5 +876,9 @@ struct UsdBtcActivityCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(names.isEmpty ? "Bitcoin bills" : names.joined(separator: ", "))
+    }
+
+    private var activitySnapshotChrome: some View {
+        UsdBtcCardBackground(prominent: true)
     }
 }
