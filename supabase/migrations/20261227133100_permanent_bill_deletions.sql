@@ -671,17 +671,24 @@ begin
   select coalesce(array_agg(x.id), array[]::uuid[]) into before_ids
   from public.bills x where x.user_id = uid;
 
-  -- A one-time bill needs only its permanent ID tombstone.
+  -- Record a skip marker tied only to this one-time bill.
   if p_deletion_type = 'skip_occurrence'
      and b.recurrence_type = 'none'
      and b.series_id is null then
+    previous_mode := coalesce(current_setting('bills_balance.marker_mode', true), '');
+    perform set_config('bills_balance.marker_mode', 'derived', true);
+    insert into public.bill_series_deletions
+      (id, user_id, series_id, bill_id, due_day, name, amount, deletion_type)
+    values
+      (marker_id, uid, null, b.id, bill_day, b.name, b.amount, 'skip_occurrence');
+    perform set_config('bills_balance.marker_mode', previous_mode, true);
     delete from public.bills x where x.user_id = uid and x.id = b.id;
     return jsonb_build_object(
       'deletion_type', 'skip_occurrence',
       'bill_id', b.id,
       'series_id', null,
       'due_day', bill_day,
-      'marker_id', null,
+      'marker_id', marker_id,
       'deleted_bill_ids', jsonb_build_array(b.id),
       'preserved_paid', false
     );
