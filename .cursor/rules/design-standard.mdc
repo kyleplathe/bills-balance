@@ -9,7 +9,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 ## Toolbars & Navigation
 
-- **Main tabs (Bills, Balance, Calendar):** Each has its own NavigationStack. Root titles use `.toolbarTitleDisplayMode(.inlineLarge)` so the leading title shares a row with the floating toolbar buttons by default; Bills and Calendar use `.inline` in landscape. Toolbar uses `ToolbarItemGroup(placement: .navigationBarTrailing)` with `Image(systemName:).font(.title2)`. No `toolbarBackground`; use default nav bar.
+- **Main tabs (Bills, Balance, Calendar):** Each has its own NavigationStack. Root titles use `.toolbarTitleDisplayMode(.inlineLarge)` so the leading title shares a row with the floating toolbar buttons by default; Bills and Calendar use `.inline` in landscape. Toolbar uses `ToolbarItemGroup(placement: .navigationBarTrailing)` with `Image(systemName:).font(.title2)`. No `toolbarBackground`; use default nav bar. Hide the top scroll-edge effect (`hideTopScrollEdgeEffect()`) so scrolling does not paint a forehead bar behind the floating controls.
 - **Modal close (sheets / fullScreenCover):** Use `ToolbarItem(placement: .cancellationAction)` with `Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(.primary)`. Match ManageBillsView / ManageAccountsView.
 - **Pushed views (e.g. Account detail):** Use system back button. No custom leading button unless replacing back.
 
@@ -21,7 +21,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 
 - **Presentation:** Push onto Balance’s `NavigationStack` (slides in from the right). Hide the tab bar. Do **not** wrap Activity in its own `NavigationStack`, `fullScreenCover`, or `List`. In-content period paging (`TabView` + `.page`) is allowed so adjacent weeks/months/years slide like Apple Card; keep 16pt insets **inside** each page so cards do not edge-bleed.
 - **Layout:** Same as Balance: each period page is a `ScrollView` + 16pt horizontal inset + snapshot cards (22pt corners). Period title is left-aligned in the page content and scrolls away.
-- **Toolbar:** Leading = standard `xmark`. Principal = native Week/Month/Year segmented picker (liquid glass). Trailing = `ellipsis.circle` menu. Do **not** hide the navigation bar background.
+- **Toolbar:** Leading = standard `xmark`. Principal = native Week/Month/Year segmented picker (liquid glass). Trailing = `ellipsis.circle` menu. Do **not** hide the navigation bar background. Hide the top scroll-edge effect so scrolling does not paint a forehead bar.
 - **Chart:** `WalletStackedCategoryBarChart` inside the Total Spending card (Y-axis on the right, skinny rounded-top bars). Balance uses `CompactWalletStackedCategoryBarChart`.
 
 ## Period Picker
@@ -35,7 +35,7 @@ Use standard iOS design. Prefer system defaults (including iOS 26 liquid glass) 
 ## Don’t
 
 - Add `toolbarBackground` unless a specific view (e.g. List in modal) needs a solid bar and we’ve agreed.
-- Hide the Activity navigation bar background or scroll-edge effect — that removes iOS 26 liquid glass.
+- Hide the Activity navigation bar background — that removes iOS 26 liquid glass. Hide only the top scroll-edge effect.
 - Use hierarchical/multi-tone toolbar icons (X buttons use standard `xmark` icon).
 - Put the main tab toolbar or tab bar on Activity (hide `.tabBar` while Activity is pushed).
 

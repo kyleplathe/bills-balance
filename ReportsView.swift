@@ -50,6 +50,7 @@ struct ReportsView: View {
     var body: some View {
         periodPager
         .background(DashboardBackground())
+        .hideTopScrollEdgeEffect()
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)

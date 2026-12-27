@@ -45,6 +45,7 @@ struct CalendarTabView: View {
         NavigationStack {
             calendarNavigationContent
         }
+        .hideTopScrollEdgeEffect()
         .sheet(isPresented: $showingBillEditor) {
             billEditorSheet
         }

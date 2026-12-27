@@ -8,6 +8,8 @@
 
 ## Unreleased
 
+- Scrolling no longer draws a bar behind the floating top toolbar. The glass title and buttons stay, and the page background shows through.
+
 - The Balance activity card removes the old full-height background tracks and uses taller bars with the same gradients as Reports.
 
 - Spending chart bars combine similar category colors and use smooth, opaque gradients in a consistent order.

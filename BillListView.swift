@@ -284,6 +284,7 @@ struct BillListView: View {
     private var navigationContent: some View {
         NavigationStack {
             mainContent
+                .hideTopScrollEdgeEffect()
                 .navigationTitle("Bills")
                 .toolbarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .inlineLarge)
                 .safeAreaInset(edge: .bottom, spacing: 0) {

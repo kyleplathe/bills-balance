@@ -54,6 +54,7 @@ struct BalanceView: View {
         NavigationStack {
             navigationContent
         }
+        .hideTopScrollEdgeEffect()
     }
     
     private var navigationContent: some View {

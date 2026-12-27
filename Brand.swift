@@ -92,6 +92,19 @@ struct DashboardBackground: View {
     }
 }
 
+extension View {
+    /// iOS 27 paints a hard bar behind the floating toolbar while content scrolls.
+    /// Hide that top edge so the glass controls stay, and the page background shows through.
+    @ViewBuilder
+    func hideTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+}
+
 struct DashboardCardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     var prominent: Bool = false
