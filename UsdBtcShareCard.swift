@@ -2,10 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 let bitcoinOrange = Color(red: 0.969, green: 0.576, blue: 0.102)
-let bitcoinVoid = Color(red: 7 / 255, green: 8 / 255, blue: 10 / 255)
-let bitcoinPanel = Color(red: 16 / 255, green: 18 / 255, blue: 24 / 255)
-let bitcoinRed = Color(red: 220 / 255, green: 38 / 255, blue: 38 / 255)
-let bitcoinRedHot = Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255)
+private let bitcoinInk = Color(red: 0.035, green: 0.055, blue: 0.10)
 
 struct UsdBtcMatrixBackground: View {
     var animated: Bool = true
@@ -16,16 +13,18 @@ struct UsdBtcMatrixBackground: View {
     var body: some View {
         let live = animated && !reduceMotion
         ZStack {
-            bitcoinVoid
+            bitcoinInk
             RadialGradient(
-                colors: [
-                    Color(red: 42 / 255, green: 11 / 255, blue: 12 / 255),
-                    Color(red: 18 / 255, green: 8 / 255, blue: 10 / 255),
-                    bitcoinVoid
-                ],
+                colors: [Brand.navy.opacity(0.55), bitcoinInk],
                 center: .topTrailing,
                 startRadius: 0,
-                endRadius: 520
+                endRadius: 420
+            )
+            RadialGradient(
+                colors: [bitcoinOrange.opacity(0.16), .clear],
+                center: .topTrailing,
+                startRadius: 0,
+                endRadius: 280
             )
             if live {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { context in
@@ -34,26 +33,10 @@ struct UsdBtcMatrixBackground: View {
             } else {
                 matrixCanvas(time: frozenTime, raining: !animated)
             }
-            scanlines
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private var scanlines: some View {
-        Canvas { context, size in
-            var y: CGFloat = 0
-            while y <= size.height {
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: y))
-                line.addLine(to: CGPoint(x: size.width, y: y))
-                context.stroke(line, with: .color(Color.white.opacity(0.045)), lineWidth: 1)
-                y += 4
-            }
-        }
-        .opacity(0.55)
-        .allowsHitTesting(false)
     }
 
     private func matrixCanvas(time: TimeInterval, raining: Bool) -> some View {
@@ -79,7 +62,7 @@ struct UsdBtcMatrixBackground: View {
             grid.addLine(to: CGPoint(x: size.width, y: y))
             y += step
         }
-        context.stroke(grid, with: .color(bitcoinRed.opacity(0.22)), lineWidth: 1)
+        context.stroke(grid, with: .color(bitcoinOrange.opacity(0.16)), lineWidth: 1)
     }
 
     private func drawGlyphs(context: GraphicsContext, size: CGSize, time: TimeInterval, raining: Bool) {
@@ -105,7 +88,7 @@ struct UsdBtcMatrixBackground: View {
                 guard row >= 0, row < rows else { continue }
                 let fade = 1 - (Double(trailIndex) / Double(trail))
                 let opacity = raining
-                    ? (trailIndex == 0 ? 0.42 : max(fade * 0.28, 0.06))
+                    ? (trailIndex == 0 ? 0.46 : max(fade * 0.30, 0.07))
                     : 0.12
                 let glyphHash = matrixHash(column &* 17 &+ row &* 13 &+ tick)
                 let glyph = glyphHash < 0.84 ? "₿" : hex[Int(glyphHash * 97) % hex.count]
@@ -116,7 +99,7 @@ struct UsdBtcMatrixBackground: View {
                 let resolved = context.resolve(
                     Text(glyph)
                         .font(.system(size: fontSize, weight: .medium, design: .monospaced))
-                        .foregroundColor((trailIndex == 0 && raining ? bitcoinRedHot : bitcoinRed).opacity(opacity))
+                        .foregroundColor(bitcoinOrange.opacity(opacity))
                 )
                 context.draw(resolved, at: point, anchor: .top)
             }
@@ -131,11 +114,11 @@ struct UsdBtcMatrixBackground: View {
 
 struct UsdBtcHeroPanel: View {
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         shape
-            .fill(bitcoinPanel)
+            .fill(Brand.navy.opacity(0.72))
             .overlay {
-                shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                shape.strokeBorder(bitcoinOrange.opacity(0.28), lineWidth: 1)
             }
     }
 }
@@ -179,28 +162,16 @@ struct UsdBtcShareCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image("BrandMark")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 18, height: 18)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                Text("BILLS & BALANCE")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .tracking(1.4)
-                    .foregroundStyle(Color.white.opacity(0.72))
+                BrandMark(size: 22)
+                BrandWordmark(size: 13, textColor: .white)
                 Spacer(minLength: 8)
                 Text("₿")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(bitcoinRedHot)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(bitcoinOrange)
             }
 
             shareHeadline
                 .padding(.top, 16)
-
-            Rectangle()
-                .fill(bitcoinRed)
-                .frame(width: 42, height: 3)
-                .padding(.top, 10)
 
             if let thenNow {
                 UsdBtcThenNowComparison(
@@ -245,20 +216,20 @@ struct UsdBtcShareCard: View {
             let noun = bills.count <= 1 ? "BILL" : "BILLS"
             let word = change.percentLess >= 0 ? "LESS BITCOIN" : "MORE BITCOIN"
             VStack(alignment: .leading, spacing: 2) {
-                Text("// SAME \(noun)")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                Text("SAME \(noun)")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .tracking(1.6)
-                    .foregroundStyle(Color.white.opacity(0.6))
+                    .foregroundStyle(bitcoinOrange)
                 Text("\(percent)%")
-                    .font(.system(size: 64, weight: .bold, design: .default))
-                    .foregroundStyle(Color.white)
+                    .font(.system(size: 64, weight: .bold, design: .rounded))
+                    .foregroundStyle(bitcoinOrange)
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                 Text(word)
-                    .font(.system(size: 20, weight: .bold, design: .default))
-                    .tracking(-0.4)
-                    .foregroundStyle(bitcoinRedHot)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(Color.white)
             }
             .accessibilityLabel(BillBtcBacktest.storyHeadline(percentLess: change.percentLess, billCount: bills.count))
         } else {
@@ -347,7 +318,7 @@ struct UsdBtcStoryHeadline: View {
             let percent = BillBtcBacktest.percentPoints(change.percentLess)
             let noun = billCount <= 1 ? "bill" : "bills"
             let word = change.percentLess >= 0 ? "less" : "more"
-            let accent = change.percentLess >= 0 ? (dark ? bitcoinRedHot : Color(red: 0.76, green: 0.36, blue: 0.02)) : (dark ? Color.white : Color.primary)
+            let accent = change.percentLess >= 0 ? (dark ? Color(red: 1, green: 0.70, blue: 0.30) : Color(red: 0.76, green: 0.36, blue: 0.02)) : (dark ? Color.white : Color.primary)
             (
                 Text("Same \(noun). ")
                     .foregroundStyle(dark ? Color.white : Color.primary)
@@ -357,10 +328,8 @@ struct UsdBtcStoryHeadline: View {
                     .foregroundStyle(dark ? Color.white : Color.primary)
             )
             .font(isShare
-                  ? .system(size: 19, weight: .bold, design: .default)
-                  : (dark
-                     ? .system(.title2, design: .default, weight: .bold)
-                     : .system(.title3, design: .rounded, weight: .bold)))
+                  ? .system(size: 19, weight: .bold, design: .rounded)
+                  : .system(.title3, design: .rounded, weight: .bold))
             .monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(BillBtcBacktest.storyHeadline(percentLess: change.percentLess, billCount: billCount))
@@ -393,88 +362,33 @@ struct UsdBtcThenNowComparison: View {
         dark ? Color.white : Color.primary
     }
 
-    private var highlightColor: Color {
-        dark ? bitcoinRedHot : bitcoinOrange
-    }
-
     private var usdLabel: String {
         "\(BillBtcBacktest.compactUsd((snapshot.monthlyUsd as NSDecimalNumber).doubleValue))/mo avg"
     }
 
     var body: some View {
-        Group {
-            if dark {
-                siteComparison
-            } else {
-                HStack(alignment: .center, spacing: 12) {
-                    column(
-                        eyebrow: "Then",
-                        detail: "\(snapshot.thenLabel)  ·  \(usdLabel)",
-                        sats: snapshot.thenSats,
-                        highlight: false
-                    )
-                    Rectangle()
-                        .fill(muted.opacity(0.7))
-                        .frame(width: 20, height: 1)
-                        .accessibilityHidden(true)
-                    column(
-                        eyebrow: "Now",
-                        detail: usdLabel,
-                        sats: snapshot.nowSats,
-                        highlight: true
-                    )
-                    .opacity(reduceMotion || nowVisible ? 1 : 0)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
-        .onAppear(perform: revealNow)
-    }
-
-    private var siteComparison: some View {
-        HStack(alignment: .top, spacing: 0) {
-            siteColumn(
-                eyebrow: snapshot.thenLabel,
-                amount: amountLabel(snapshot.thenSats),
-                detail: usdLabel,
+        HStack(alignment: .center, spacing: 12) {
+            column(
+                eyebrow: "Then",
+                detail: "\(snapshot.thenLabel)  ·  \(usdLabel)",
+                sats: snapshot.thenSats,
                 highlight: false
             )
             Rectangle()
-                .fill(Color.white.opacity(0.14))
-                .frame(width: 1)
-                .padding(.vertical, 4)
-            siteColumn(
-                eyebrow: "Today",
-                amount: amountLabel(snapshot.nowSats),
+                .fill(muted.opacity(0.7))
+                .frame(width: 20, height: 1)
+                .accessibilityHidden(true)
+            column(
+                eyebrow: "Now",
                 detail: usdLabel,
+                sats: snapshot.nowSats,
                 highlight: true
             )
             .opacity(isShare || reduceMotion || nowVisible ? 1 : 0)
         }
-    }
-
-    private func siteColumn(eyebrow: String, amount: String, detail: String, highlight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(eyebrow.uppercased())
-                .font(.system(size: isShare ? 10 : 11, weight: .medium, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(muted)
-            Text(amount)
-                .font(.system(size: isShare ? 20 : 22, weight: .semibold, design: .monospaced))
-                .foregroundStyle(highlight ? highlightColor : primary)
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            Text(detail)
-                .font(.system(size: isShare ? 11 : 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(muted)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, isShare ? 0 : 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+        .onAppear(perform: revealNow)
     }
 
     private func amountLabel(_ sats: Double) -> String {
@@ -543,7 +457,7 @@ struct UsdBtcComparisonChart: View {
     private var dark: Bool { style == .share || onDark }
 
     private var accent: Color {
-        dark ? bitcoinRedHot : bitcoinOrange
+        bitcoinOrange
     }
 
     private var gridColor: Color {
@@ -779,8 +693,8 @@ struct UsdBtcComparisonChart: View {
                 path,
                 with: .linearGradient(
                     Gradient(colors: [
-                        accent,
-                        dark ? bitcoinRed : Color(red: 0.93, green: 0.46, blue: 0.04)
+                        bitcoinOrange,
+                        dark ? Color(red: 1, green: 0.74, blue: 0.36) : Color(red: 0.93, green: 0.46, blue: 0.04)
                     ]),
                     startPoint: CGPoint(x: plot.minX, y: plot.midY),
                     endPoint: CGPoint(x: plot.maxX, y: plot.midY)
