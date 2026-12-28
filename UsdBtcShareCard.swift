@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private let bitcoinOrange = Color(red: 0.969, green: 0.576, blue: 0.102)
+let bitcoinOrange = Color(red: 0.969, green: 0.576, blue: 0.102)
 private let shareBackground = Color(red: 0.06, green: 0.06, blue: 0.075)
 
 private struct UsdBtcDarkBackground: View {
@@ -24,66 +24,6 @@ private struct UsdBtcDarkBackground: View {
                 endRadius: 260
             )
         }
-    }
-}
-
-struct UsdBtcCardBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-    var prominent: Bool = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        shape
-            .fill(Color(.secondarySystemGroupedBackground))
-            .overlay {
-                if prominent {
-                    UsdBtcDarkBackground()
-                        .clipShape(shape)
-                } else {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                bitcoinOrange.opacity(colorScheme == .dark ? 0.10 : 0.08),
-                                Color.clear
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                }
-            }
-            .overlay {
-                shape.strokeBorder(
-                    bitcoinOrange.opacity(prominent ? 0.30 : (colorScheme == .dark ? 0.18 : 0.14)),
-                    lineWidth: 1
-                )
-            }
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0 : (prominent ? 0.12 : 0.04)),
-                radius: prominent ? 10 : 6,
-                x: 0,
-                y: prominent ? 5 : 2
-            )
-    }
-}
-
-struct UsdBtcPageBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color(.systemGroupedBackground)
-            LinearGradient(
-                colors: [
-                    bitcoinOrange.opacity(colorScheme == .dark ? 0.08 : 0.12),
-                    bitcoinOrange.opacity(0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 320)
-        }
-        .ignoresSafeArea()
     }
 }
 
@@ -328,13 +268,17 @@ struct UsdBtcThenNowComparison: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 12) {
             column(
                 eyebrow: "Then",
                 detail: "\(snapshot.thenLabel)  ·  \(usdLabel)",
                 sats: snapshot.thenSats,
                 highlight: false
             )
+            Rectangle()
+                .fill(muted.opacity(0.7))
+                .frame(width: isShare ? 16 : 20, height: 1)
+                .accessibilityHidden(true)
             column(
                 eyebrow: "Now",
                 detail: usdLabel,
@@ -359,13 +303,14 @@ struct UsdBtcThenNowComparison: View {
     }
 
     private func column(eyebrow: String, detail: String, sats: Double, highlight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: isShare ? 3 : 4) {
-            Text(eyebrow)
-                .font(.system(size: isShare ? 10 : 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(highlight ? (dark ? bitcoinOrange : Color(red: 0.76, green: 0.36, blue: 0.02)) : muted)
+        VStack(alignment: highlight ? .trailing : .leading, spacing: isShare ? 3 : 4) {
+            Text(eyebrow.uppercased())
+                .font(.system(size: isShare ? 10 : 11, weight: .semibold, design: .rounded))
+                .tracking(0.8)
+                .foregroundStyle(highlight ? bitcoinOrange.opacity(dark ? 1 : 0.85) : muted)
             Text(amountLabel(sats))
                 .font(.system(size: isShare ? 15 : 18, weight: .bold, design: .rounded))
-                .foregroundStyle(highlight ? (dark ? bitcoinOrange : Color(red: 0.76, green: 0.36, blue: 0.02)) : primary)
+                .foregroundStyle(highlight ? bitcoinOrange : primary)
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
@@ -376,19 +321,7 @@ struct UsdBtcThenNowComparison: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, isShare ? 10 : 12)
-        .padding(.vertical, isShare ? 5 : 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(highlight
-                      ? bitcoinOrange.opacity(dark ? 0.16 : 0.10)
-                      : (dark ? Color.white.opacity(0.07) : Color.primary.opacity(0.04)))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(highlight ? bitcoinOrange.opacity(0.28) : Color.clear, lineWidth: 1)
-        }
+        .frame(maxWidth: .infinity, alignment: highlight ? .trailing : .leading)
     }
 
     private func revealNow() {
@@ -491,7 +424,7 @@ struct UsdBtcComparisonChart: View {
                 let rows = VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
                         if index > 0 {
-                            Divider().opacity(style == .share ? 0.18 : 1)
+                            Divider().opacity(dark ? 0.18 : 1)
                         }
                         keyRow(item)
                             .opacity(draggingName == item.name ? 0.55 : 1)
@@ -512,7 +445,7 @@ struct UsdBtcComparisonChart: View {
                     if canReorder {
                         Text("Hold a row to reorder")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(labelColor)
                             .padding(.top, 8)
                     }
                 }
@@ -816,14 +749,11 @@ struct UsdBtcActivityCard: View {
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Bitcoin Deflation", systemImage: "bitcoinsign.circle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(bitcoinOrange)
-                UsdBtcStoryHeadline(change: change, billCount: billCount, style: .inApp, onDark: true)
+                UsdBtcStoryHeadline(change: change, billCount: billCount, style: .inApp)
                 if let averages {
                     Text("\(BillBtcBacktest.compactUsd((averages.monthlyUsd as NSDecimalNumber).doubleValue))/mo avg")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.white.opacity(0.68))
+                        .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 if !previewBills.isEmpty {
@@ -832,8 +762,7 @@ struct UsdBtcActivityCard: View {
                         style: .compact,
                         colorNames: legendNames,
                         showsKey: false,
-                        plotHeight: 64,
-                        onDark: true
+                        plotHeight: 64
                     )
                 }
                 HStack(alignment: .center, spacing: 8) {
@@ -841,12 +770,12 @@ struct UsdBtcActivityCard: View {
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .foregroundStyle(.tertiary)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(activitySnapshotChrome)
+            .background(DashboardCardBackground())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Bitcoin Deflation")
@@ -864,21 +793,17 @@ struct UsdBtcActivityCard: View {
                         .frame(width: 6, height: 6)
                     Text(name)
                         .font(.caption2)
-                        .foregroundStyle(Color.white.opacity(0.68))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
             if names.count > 4 {
                 Text("+\(names.count - 4)")
                     .font(.caption2)
-                    .foregroundStyle(Color.white.opacity(0.65))
+                    .foregroundStyle(.tertiary)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(names.isEmpty ? "Bitcoin bills" : names.joined(separator: ", "))
-    }
-
-    private var activitySnapshotChrome: some View {
-        UsdBtcCardBackground(prominent: true)
     }
 }

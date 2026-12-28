@@ -8,7 +8,7 @@
 
 ## Unreleased
 
-- Bitcoin Deflation charts and the Bitcoin share card use the updated card design with orange accents.
+- Bitcoin Deflation uses the shared dashboard card, with the orange chart as the accent. The share card keeps the dark orange graphic.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 
