@@ -1,4 +1,5 @@
-// Copy to Config/Supabase.xcconfig and paste the anon key. Do not commit that file.
+// Optional. Config/Shared.xcconfig already has the app's Supabase settings.
+// To point a local build at another project, copy this to Config/Supabase.xcconfig.
 // https:// is written as https:/$()/ so xcconfig does not treat // as a comment.
 SUPABASE_URL = https:/$()/ydcvzmbafxtrwhrodrvk.supabase.co
 SUPABASE_ANON_KEY =

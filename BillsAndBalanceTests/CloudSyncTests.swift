@@ -2,6 +2,28 @@ import XCTest
 import CoreData
 @testable import BillsAndBalance
 
+final class SupabaseConfigTests: XCTestCase {
+    func testAppBundleIncludesCloudSyncSettings() {
+        XCTAssertTrue(SupabaseConfig.isConfigured)
+    }
+
+    func testRejectsTruncatedOrUnresolvedURL() {
+        XCTAssertNil(SupabaseConfig.parseURL(nil))
+        XCTAssertNil(SupabaseConfig.parseURL(""))
+        XCTAssertNil(SupabaseConfig.parseURL("https:"))
+        XCTAssertNil(SupabaseConfig.parseURL("$(SUPABASE_URL)"))
+        XCTAssertEqual(SupabaseConfig.parseURL("https://example.supabase.co")?.host, "example.supabase.co")
+    }
+
+    func testRejectsMissingOrSecretKey() {
+        XCTAssertNil(SupabaseConfig.parseKey(nil))
+        XCTAssertNil(SupabaseConfig.parseKey("  "))
+        XCTAssertNil(SupabaseConfig.parseKey("$(SUPABASE_ANON_KEY)"))
+        XCTAssertNil(SupabaseConfig.parseKey("sb_secret_example"))
+        XCTAssertEqual(SupabaseConfig.parseKey(" sb_publishable_example "), "sb_publishable_example")
+    }
+}
+
 final class CloudSyncDateTests: XCTestCase {
     private let kyleTimestamp = "2026-12-13T00:31:27.896532+00:00"
 

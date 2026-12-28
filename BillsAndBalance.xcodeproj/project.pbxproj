@@ -402,6 +402,7 @@
 				A1234567890123456789012345678937 /* Sources */,
 				A1234567890123456789012345678926 /* Frameworks */,
 				A1234567890123456789012345678938 /* Resources */,
+				E5E100322FDC0001004756CF /* Check Supabase Config */,
 			);
 			buildRules = (
 			);
@@ -493,6 +494,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		E5E100322FDC0001004756CF /* Check Supabase Config */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check Supabase Config";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"${CONFIGURATION}\" != \"Release\" ]; then\n  exit 0\nfi\n\nfail() {\n  echo \"error: $1 Check Config/Shared.xcconfig and any local Config/Supabase.xcconfig override.\"\n  exit 1\n}\n\ncase \"${SUPABASE_URL}\" in\n  https://?*) ;;\n  *) fail \"SUPABASE_URL must be a full https URL. Write it as https:/\\$()/host in xcconfig.\" ;;\nesac\n\ncase \"${SUPABASE_ANON_KEY}\" in\n  \"\") fail \"SUPABASE_ANON_KEY is empty.\" ;;\n  sb_secret_*) fail \"SUPABASE_ANON_KEY is a secret key. Use the publishable key.\" ;;\n  sb_publishable_?*) ;;\n  eyJ*.*.*)\n    payload=$(printf '%s' \"${SUPABASE_ANON_KEY}\" | cut -d. -f2 | tr '_-' '/+')\n    while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload=\"${payload}=\"; done\n    if ! printf '%s' \"${payload}\" | /usr/bin/base64 -D 2>/dev/null | grep -Eq '\"role\" *: *\"anon\"'; then\n      fail \"SUPABASE_ANON_KEY must be the anon or publishable key.\"\n    fi\n    ;;\n  *) fail \"SUPABASE_ANON_KEY is not a recognized Supabase client key.\" ;;\nesac\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A1234567890123456789012345678937 /* Sources */ = {
@@ -732,7 +756,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = BillsAndBalance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_ASSET_PATHS = "\"Preview Content\"";
 				DEVELOPMENT_TEAM = 3GG234YCUT;
 				ENABLE_PREVIEWS = YES;
@@ -751,7 +775,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -771,7 +795,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = BillsAndBalance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_ASSET_PATHS = "\"Preview Content\"";
 				DEVELOPMENT_TEAM = 3GG234YCUT;
 				ENABLE_PREVIEWS = YES;
@@ -790,7 +814,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -805,10 +829,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -823,10 +847,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.kyle.billsandbalance.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

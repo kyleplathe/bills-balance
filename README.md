@@ -23,7 +23,7 @@ A local-first iOS checkbook and bills app: recurring bills, multi-account ledger
 - Signed-out, on-device SQLite via Core Data (`NSPersistentContainer`)
 - Optional Face ID / device passcode lock in Manage Accounts
 - Export / Import backup in Manage Accounts (share sheet → Files or iCloud Drive)
-- **Supabase is parked** (stubs in `SupabaseSupport.swift`; WIP under `Parked/SupabaseWIP/`)
+- Optional Supabase cloud sync after sign-in (`CloudSync.swift`)
 - **CloudKit is parked** — do not enable the iCloud capability for v1
 
 See [PRIVACY.md](PRIVACY.md). App Store listing copy is in [APP_STORE_LISTING.md](APP_STORE_LISTING.md).
@@ -46,7 +46,7 @@ python3 scripts/mockup_generator.py --input AppStoreScreenshots/d8a013f/iphone18
 - SwiftUI, iOS 17+, MVVM
 - Core Data model: `Bill`, `Account`, `LedgerEntry`, `Paycheck`, `CategoryRecord`, `ImportBatch`
 - Spending uses `kind`: purchases and fees count, refunds net, transfers and card payments do not
-- Cloud sync: `CloudSync.swift`, anon key in an untracked `Config/Supabase.xcconfig` (see the example). The bot worker is in `mcp/` and is deployed separately with Wrangler
+- Cloud sync: `CloudSync.swift`, with the public Supabase URL and publishable key in `Config/Shared.xcconfig`. An untracked `Config/Supabase.xcconfig` can override them locally (see the example). Release builds fail if these settings are missing or invalid. The bot worker is in `mcp/` and is deployed separately with Wrangler
 - ViewModels: `BillViewModel`, `AccountViewModel`, `PaycheckViewModel`, `ReportsViewModel` (`@MainActor`)
 - Money math that must stay correct lives in testable types: `RecurrenceCalculator`, `DuplicateBillGuard`, `BalanceMath`, `TransactionCSVParser`, `FeeParsing`
 

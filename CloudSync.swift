@@ -4,16 +4,26 @@ import Supabase
 
 enum SupabaseConfig {
     static var url: URL? {
-        guard let raw = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("$("), let url = URL(string: trimmed) else { return nil }
-        return url
+        parseURL(Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String)
     }
 
     static var anonKey: String? {
-        guard let raw = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_ANON_KEY") as? String else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("$(") else { return nil }
+        parseKey(Bundle.main.object(forInfoDictionaryKey: "SUPABASE_ANON_KEY") as? String)
+    }
+
+    static func parseURL(_ raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, !trimmed.contains("$("),
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
+
+    static func parseKey(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, !trimmed.contains("$("),
+              !trimmed.hasPrefix("sb_secret_") else { return nil }
         return trimmed
     }
 
@@ -687,7 +697,7 @@ final class CloudSyncService: ObservableObject {
         if SupabaseConfig.isConfigured {
             status = "Signed out. Local books stay on this device."
         } else {
-            status = "Cloud sync needs a Supabase anon key in Config/Supabase.xcconfig."
+            status = "Cloud sync needs valid Supabase settings in Config/Shared.xcconfig."
         }
     }
 
@@ -2069,7 +2079,7 @@ enum CloudSyncError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return "Add the Supabase anon key before signing in."
+        case .notConfigured: return "Cloud sync is not configured in this build."
         case .stale: return "A newer copy is already in the cloud."
         case .billRejected(let rejection):
             switch rejection.reason {
