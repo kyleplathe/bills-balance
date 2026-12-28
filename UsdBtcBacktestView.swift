@@ -12,7 +12,7 @@ struct UsdBtcBacktestView: View {
                     storyCard(report: displayedReport)
                 } else if reportsViewModel.usdBtcIsLoading {
                     ProgressView("Loading Bitcoin history…")
-                        .tint(bitcoinOrange)
+                        .tint(bitcoinRedHot)
                         .foregroundStyle(Color.white.opacity(0.78))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
@@ -107,10 +107,14 @@ struct UsdBtcBacktestView: View {
         report: UsdBtcReportData
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Bitcoin Deflation", systemImage: "bitcoinsign.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(bitcoinOrange)
+            Text("// BITCOIN DEFLATION")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .tracking(1.4)
+                .foregroundStyle(Color.white.opacity(0.6))
             UsdBtcStoryHeadline(change: change, billCount: report.bills.count, style: .inApp, onDark: true)
+            Rectangle()
+                .fill(bitcoinRed)
+                .frame(width: 42, height: 3)
 
             if let snapshot = BillBtcBacktest.thenNow(from: report) {
                 UsdBtcThenNowComparison(snapshot: snapshot, style: .inApp, onDark: true)
@@ -183,13 +187,13 @@ struct UsdBtcBacktestView: View {
                                     .background(
                                         Capsule(style: .continuous)
                                             .fill(included
-                                                  ? bitcoinOrange.opacity(0.22)
+                                                  ? bitcoinRed.opacity(0.22)
                                                   : Color.white.opacity(0.06))
                                     )
                                     .overlay(
                                         Capsule(style: .continuous)
                                             .strokeBorder(included
-                                                          ? bitcoinOrange.opacity(0.55)
+                                                          ? bitcoinRed.opacity(0.55)
                                                           : Color.white.opacity(0.08))
                                     )
                             }

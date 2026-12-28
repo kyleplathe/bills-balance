@@ -16,7 +16,7 @@
 - Sample-data screenshot launches skip the notification permission prompt so the first screen is usable.
 - Screenshot launches can sign in to a dedicated cloud account and pull fictional books, leaving personal data untouched.
 
-- Bitcoin Deflation uses a black-and-orange matrix background with an animated ₿ grid. The share card is a cleaner graphic with a large percent and the same matrix.
+- Bitcoin Deflation uses the Instakyle Bitcoin page look: void black, red grid, faint ₿ rain, and a dark comparison panel. The share card keeps the same background and a large percent.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 
