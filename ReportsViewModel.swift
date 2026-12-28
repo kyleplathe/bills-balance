@@ -1974,8 +1974,6 @@ final class ReportsViewModel: ObservableObject {
             ActivityLedgerRules.isCreditAccount($0.type) && ledgerScope.matches($0.accountScope)
         }
         let entries = fetchEntries(from: start, to: end)
-        let month = DateFormatter()
-        month.dateFormat = "MMM"
         return accounts.map { card in
             let cardNames = [card.name ?? ""] + card.aliases
             let purchases = entries.filter { entry in
@@ -2019,7 +2017,7 @@ final class ReportsViewModel: ObservableObject {
             }
             return CardMonthReport(
                 id: card.objectID,
-                title: "\(month.string(from: start)) \(card.name ?? "Card")",
+                title: card.name ?? "Card",
                 spent: spent,
                 paid: paid,
                 netLabel: LedgerKind.cardNetLabel(spent: spent, paid: paid),
@@ -2029,6 +2027,7 @@ final class ReportsViewModel: ObservableObject {
                 payments: paymentLines
             )
         }
+        .filter { $0.spent != 0 || $0.paid != 0 || !$0.purchases.isEmpty || !$0.payments.isEmpty }
     }
 
     func loadTaxExpenseReport() {

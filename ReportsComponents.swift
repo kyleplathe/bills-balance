@@ -415,51 +415,124 @@ struct WalletIncomeFeesRows: View {
 
 struct SalesTaxPaidCard: View {
     let summary: SalesTaxPaidSummary
+    var scope: LedgerScope = .all
+    @State private var expanded = false
+    @State private var showAllFlags = false
+
+    private let flagPreviewLimit = 6
+
+    private var showsConsumer: Bool {
+        switch scope {
+        case .personal, .all: return true
+        case .business: return false
+        }
+    }
+
+    private var showsBusiness: Bool {
+        switch scope {
+        case .business, .all: return true
+        case .personal: return false
+        }
+    }
+
+    private var headerTotal: Decimal {
+        switch scope {
+        case .personal: return summary.personal
+        case .business: return summary.business
+        case .all: return summary.total
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Sales tax paid")
-                .font(.headline)
-            amountRow("Personal", summary.personal)
-            amountRow("Business", summary.business)
-            if !summary.resaleFlags.isEmpty {
-                Text("Business COGS / Parts with sales tax is usually exempt under MN ST3.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(summary.resaleFlags.prefix(6))) { flag in
-                    HStack {
-                        Text(flag.title)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(MoneyFormatting.currencyString(flag.tax))
-                            .monospacedDigit()
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy(duration: 0.28)) {
+                    expanded.toggle()
                 }
-                if summary.resaleFlags.count > 6 {
-                    Text("\(summary.resaleFlags.count - 6) more")
-                        .font(.caption)
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Sales tax paid")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text(MoneyFormatting.currencyString(headerTotal))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Sales tax paid")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed, \(MoneyFormatting.currencyString(headerTotal))")
+            .accessibilityHint(expanded ? "Collapses sales tax details" : "Expands sales tax details")
+
+            if expanded {
+                if showsConsumer {
+                    taxTrackerRow(
+                        title: "Consumer",
+                        caption: "Tax you paid as a shopper",
+                        amount: summary.personal
+                    )
+                }
+                if showsBusiness {
+                    taxTrackerRow(
+                        title: "Business",
+                        caption: "Tax paid on business purchases",
+                        amount: summary.business
+                    )
+                    if !summary.resaleFlags.isEmpty {
+                        Text("Business COGS / Parts with sales tax is usually exempt under MN ST3.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        let flags = showAllFlags ? summary.resaleFlags : Array(summary.resaleFlags.prefix(flagPreviewLimit))
+                        ForEach(flags) { flag in
+                            HStack {
+                                Text(flag.title)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(MoneyFormatting.currencyString(flag.tax))
+                                    .monospacedDigit()
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        if summary.resaleFlags.count > flagPreviewLimit {
+                            Button(showAllFlags ? "Show less" : "Show more") {
+                                withAnimation(.snappy(duration: 0.28)) {
+                                    showAllFlags.toggle()
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DashboardCardBackground())
-        .accessibilityElement(children: .combine)
     }
 
-    private func amountRow(_ title: String, _ amount: Decimal) -> some View {
-        HStack {
-            Text(title)
-                .foregroundStyle(.secondary)
+    private func taxTrackerRow(title: String, caption: String, amount: Decimal) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Text(MoneyFormatting.currencyString(amount))
+                .font(.subheadline)
                 .monospacedDigit()
         }
-        .font(.subheadline)
     }
 }
 
@@ -563,7 +636,9 @@ struct WalletCategorySection: View {
     @State private var legendOffset: CGFloat = 0
     @State private var legendOpacity: Double = 1.0
     @State private var expandedPayeeGroups: Set<String> = []
+    @State private var fullyShownCategories: Set<String> = []
     @State private var pendingCategoryRemoval: PayeeCategoryRemoval?
+    private let payeePreviewLimit = 8
     private let formatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .currency
@@ -759,11 +834,27 @@ struct WalletCategorySection: View {
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                                 .padding(.vertical, 8)
                                         } else {
-                                            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                                            let visibleGroups = fullyShownCategories.contains(item.name)
+                                                ? groups
+                                                : Array(groups.prefix(payeePreviewLimit))
+                                            ForEach(Array(visibleGroups.enumerated()), id: \.element.id) { index, group in
                                                 if index > 0 {
                                                     Divider()
                                                 }
                                                 payeeGroupBlock(group, category: item.name)
+                                            }
+                                            if groups.count > payeePreviewLimit {
+                                                Button(fullyShownCategories.contains(item.name) ? "Show less" : "Show more") {
+                                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                                        if fullyShownCategories.contains(item.name) {
+                                                            fullyShownCategories.remove(item.name)
+                                                        } else {
+                                                            fullyShownCategories.insert(item.name)
+                                                        }
+                                                    }
+                                                }
+                                                .font(.caption.weight(.semibold))
+                                                .padding(.vertical, 8)
                                             }
                                         }
                                     }
@@ -1521,24 +1612,161 @@ struct LedgerScopeChip: View {
     }
 }
 
+private struct CreditCardMonthListSheet: Identifiable {
+    let id: String
+    let title: String
+    let lines: [CardMonthLine]
+}
+
 struct CreditCardMonthCards: View {
     let reports: [CardMonthReport]
     let onTransaction: (LedgerEntry) -> Void
+    @EnvironmentObject private var accountViewModel: AccountViewModel
+    @EnvironmentObject private var bitcoinPriceService: BitcoinPriceService
+    @EnvironmentObject private var categoryManager: CategoryManager
+    @State private var sectionExpanded = false
+    @State private var expandedCards: Set<NSManagedObjectID> = []
     @State private var groupByMerchant: Set<NSManagedObjectID> = []
-    @State private var expanded: Set<String> = []
+    @State private var seeAll: CreditCardMonthListSheet?
+    @State private var editorEntry: LedgerEntrySheetItem?
+
+    private let linePreviewLimit = 5
+
+    private var totalSpent: Decimal { reports.reduce(0) { $0 + $1.spent } }
+    private var totalPaid: Decimal { reports.reduce(0) { $0 + $1.paid } }
 
     var body: some View {
-        ForEach(reports) { report in
-            VStack(alignment: .leading, spacing: 10) {
-                Text(report.title)
-                    .font(.headline)
-                Button {
-                    toggle("\(report.id)-spend")
-                } label: {
-                    labeled("Spending", amount: report.spent)
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.snappy(duration: 0.28)) {
+                    sectionExpanded.toggle()
                 }
-                .buttonStyle(.plain)
-                if expanded.contains("\(report.id)-spend") {
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Credit Cards")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text("\(reports.count) card\(reports.count == 1 ? "" : "s")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(totalSpent.formatted(.currency(code: "USD")))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Paid \(totalPaid.formatted(.currency(code: "USD")))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(sectionExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Credit Cards")
+            .accessibilityValue(sectionExpanded ? "Expanded" : "Collapsed, spent \(totalSpent.formatted(.currency(code: "USD")))")
+            .accessibilityHint(sectionExpanded ? "Collapses credit card details" : "Expands credit card details")
+
+            if sectionExpanded {
+                ForEach(reports) { report in
+                    cardBlock(report)
+                    if report.id != reports.last?.id {
+                        Divider()
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DashboardCardBackground())
+        .sheet(item: $seeAll) { item in
+            NavigationStack {
+                List {
+                    ForEach(item.lines) { line in
+                        Button {
+                            editorEntry = LedgerEntrySheetItem(line.entry)
+                        } label: {
+                            HStack {
+                                Text(line.title)
+                                Spacer()
+                                Text(line.amount.formatted(.currency(code: "USD")))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .navigationTitle(item.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            seeAll = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityLabel("Close")
+                    }
+                }
+                .sheet(item: $editorEntry) { editor in
+                    TransactionEditorSheet(entry: editor.entry)
+                        .environmentObject(accountViewModel)
+                        .environmentObject(bitcoinPriceService)
+                        .environmentObject(categoryManager)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cardBlock(_ report: CardMonthReport) -> some View {
+        let isExpanded = expandedCards.contains(report.id)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.28)) {
+                    if isExpanded {
+                        expandedCards.remove(report.id)
+                    } else {
+                        expandedCards.insert(report.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(report.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(report.netLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(report.spent.formatted(.currency(code: "USD")))
+                            .font(.subheadline.weight(.semibold))
+                        Text("Paid \(report.paid.formatted(.currency(code: "USD")))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                labeled("Spending", amount: report.spent)
+                if !report.purchases.isEmpty {
                     Picker("Group", selection: merchantBinding(report.id)) {
                         Text("Category").tag(false)
                         Text("Merchant").tag(true)
@@ -1554,47 +1782,44 @@ struct CreditCardMonthCards: View {
                         }
                         .font(.subheadline)
                     }
-                    ForEach(report.purchases) { line in
-                        Button {
-                            onTransaction(line.entry)
-                        } label: {
-                            HStack {
-                                Text(line.title)
-                                Spacer()
-                                Text(line.amount.formatted(.currency(code: "USD")))
-                            }
-                            .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    transactionPreview(
+                        lines: report.purchases,
+                        listID: "\(report.id)-spend",
+                        seeAllTitle: "\(report.title) spending"
+                    )
                 }
-                Button {
-                    toggle("\(report.id)-pay")
-                } label: {
-                    labeled("Payments", amount: report.paid)
+                labeled("Payments", amount: report.paid)
+                if !report.payments.isEmpty {
+                    transactionPreview(
+                        lines: report.payments,
+                        listID: "\(report.id)-pay",
+                        seeAllTitle: "\(report.title) payments"
+                    )
                 }
-                .buttonStyle(.plain)
-                if expanded.contains("\(report.id)-pay") {
-                    ForEach(report.payments) { line in
-                        Button {
-                            onTransaction(line.entry)
-                        } label: {
-                            HStack {
-                                Text(line.title)
-                                Spacer()
-                                Text(line.amount.formatted(.currency(code: "USD")))
-                            }
-                            .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Text(report.netLabel)
-                    .font(.subheadline.weight(.semibold))
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DashboardCardBackground())
+        }
+    }
+
+    @ViewBuilder
+    private func transactionPreview(lines: [CardMonthLine], listID: String, seeAllTitle: String) -> some View {
+        ForEach(Array(lines.prefix(linePreviewLimit))) { line in
+            Button {
+                onTransaction(line.entry)
+            } label: {
+                HStack {
+                    Text(line.title)
+                    Spacer()
+                    Text(line.amount.formatted(.currency(code: "USD")))
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        if lines.count > linePreviewLimit {
+            Button("See all \(lines.count)") {
+                seeAll = CreditCardMonthListSheet(id: listID, title: seeAllTitle, lines: lines)
+            }
+            .font(.caption.weight(.semibold))
         }
     }
 
@@ -1605,10 +1830,7 @@ struct CreditCardMonthCards: View {
             Text(amount.formatted(.currency(code: "USD")))
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func toggle(_ id: String) {
-        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+        .font(.subheadline)
     }
 
     private func merchantBinding(_ id: NSManagedObjectID) -> Binding<Bool> {

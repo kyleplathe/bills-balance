@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+- Activity Month separates consumer sales tax paid from business sales tax paid, and keeps both behind a collapsed summary. The tax expense report labels its quarterly totals as business sales tax paid.
+- Activity Month combines credit cards into one collapsed summary. Expanding a card shows spending and payments, with a short preview and See all for long lists.
+- Expanded Activity categories show a short payee preview, then Show more.
+
 - Bitcoin Deflation uses the shared dashboard card, with the orange chart as the accent. The share card keeps the dark orange graphic.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
