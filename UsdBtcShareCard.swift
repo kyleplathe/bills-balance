@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 let bitcoinOrange = Color(red: 0.969, green: 0.576, blue: 0.102)
-private let bitcoinInk = Color(red: 0.035, green: 0.035, blue: 0.04)
+private let bitcoinInk = Color(red: 0.035, green: 0.055, blue: 0.10)
 
 struct UsdBtcMatrixBackground: View {
     var animated: Bool = true
@@ -15,17 +15,23 @@ struct UsdBtcMatrixBackground: View {
         ZStack {
             bitcoinInk
             RadialGradient(
+                colors: [Brand.navy.opacity(0.55), bitcoinInk],
+                center: .topTrailing,
+                startRadius: 0,
+                endRadius: 420
+            )
+            RadialGradient(
                 colors: [bitcoinOrange.opacity(0.16), .clear],
                 center: .topTrailing,
                 startRadius: 0,
                 endRadius: 280
             )
             if live {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: false)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { context in
                     matrixCanvas(time: context.date.timeIntervalSinceReferenceDate, raining: true)
                 }
             } else {
-                matrixCanvas(time: frozenTime, raining: !reduceMotion || !animated)
+                matrixCanvas(time: frozenTime, raining: !animated)
             }
         }
         .ignoresSafeArea()
@@ -35,62 +41,74 @@ struct UsdBtcMatrixBackground: View {
 
     private func matrixCanvas(time: TimeInterval, raining: Bool) -> some View {
         Canvas { context, size in
-            drawGrid(context: context, size: size)
+            drawGrid(context: context, size: size, time: time, drifting: raining)
             drawGlyphs(context: context, size: size, time: time, raining: raining)
         }
     }
 
-    private func drawGrid(context: GraphicsContext, size: CGSize) {
-        let step: CGFloat = 18
+    private func drawGrid(context: GraphicsContext, size: CGSize, time: TimeInterval, drifting: Bool) {
+        let step: CGFloat = 28
+        let drift = drifting ? CGFloat((time / 3.7).truncatingRemainder(dividingBy: 1)) * step : 0
         var grid = Path()
-        var x: CGFloat = 0
-        while x <= size.width {
+        var x = drift - step
+        while x <= size.width + step {
             grid.move(to: CGPoint(x: x, y: 0))
             grid.addLine(to: CGPoint(x: x, y: size.height))
             x += step
         }
-        var y: CGFloat = 0
-        while y <= size.height {
+        var y = drift - step
+        while y <= size.height + step {
             grid.move(to: CGPoint(x: 0, y: y))
             grid.addLine(to: CGPoint(x: size.width, y: y))
             y += step
         }
-        context.stroke(grid, with: .color(bitcoinOrange.opacity(0.07)), lineWidth: 0.5)
+        context.stroke(grid, with: .color(bitcoinOrange.opacity(0.16)), lineWidth: 1)
     }
 
     private func drawGlyphs(context: GraphicsContext, size: CGSize, time: TimeInterval, raining: Bool) {
-        let columnWidth: CGFloat = 18
-        let rowHeight: CGFloat = 16
-        let columns = max(Int(ceil(size.width / columnWidth)), 1)
-        let rows = max(Int(ceil(size.height / rowHeight)) + 8, 8)
+        let pitch: CGFloat = size.width < 700 ? 22 : 28
+        let fontSize: CGFloat = 15
+        let columns = max(Int(ceil(size.width / pitch)), 1)
+        let rows = max(Int(ceil(size.height / fontSize)) + 8, 8)
+        let hex = ["0", "1", "0", "1", "A", "B", "C", "D", "E", "F"]
 
         for column in 0..<columns {
-            let seed = Double((column * 47 + 13) % 97)
-            let speed = 18 + seed.truncatingRemainder(dividingBy: 16)
-            let trail = 7 + Int(seed.truncatingRemainder(dividingBy: 6))
+            let seed = matrixHash(column &* 19 &+ 5)
+            let speed = 1.5 + seed * 2.6
+            let trail = 12 + Int(matrixHash(column &* 31 &+ 9) * 10)
+            let phase = matrixHash(column &* 43 &+ 2) * Double(rows + trail)
+            let cycle = Double(rows + trail + 4)
             let head = raining
-                ? (time * speed + seed * 9).truncatingRemainder(dividingBy: Double(rows + trail))
+                ? (time * speed + phase).truncatingRemainder(dividingBy: cycle)
                 : Double((column * 5) % rows)
+            let tick = raining ? Int(head) : 0
 
             for trailIndex in 0..<trail {
                 let row = Int(head) - trailIndex
                 guard row >= 0, row < rows else { continue }
                 let fade = 1 - (Double(trailIndex) / Double(trail))
                 let opacity = raining
-                    ? (trailIndex == 0 ? 0.34 : 0.05 + fade * 0.14)
-                    : 0.08
+                    ? (trailIndex == 0 ? 0.46 : max(fade * 0.30, 0.07))
+                    : 0.12
+                let glyphHash = matrixHash(column &* 17 &+ row &* 13 &+ tick)
+                let glyph = glyphHash < 0.84 ? "₿" : hex[Int(glyphHash * 97) % hex.count]
                 let point = CGPoint(
-                    x: CGFloat(column) * columnWidth + columnWidth * 0.5,
-                    y: CGFloat(row) * rowHeight
+                    x: CGFloat(column) * pitch + pitch * 0.5,
+                    y: CGFloat(row) * fontSize
                 )
                 let resolved = context.resolve(
-                    Text("₿")
-                        .font(.system(size: 11, weight: trailIndex == 0 && raining ? .semibold : .medium, design: .monospaced))
+                    Text(glyph)
+                        .font(.system(size: fontSize, weight: .medium, design: .monospaced))
                         .foregroundColor(bitcoinOrange.opacity(opacity))
                 )
-                context.draw(resolved, at: point, anchor: .center)
+                context.draw(resolved, at: point, anchor: .top)
             }
         }
+    }
+
+    private func matrixHash(_ value: Int) -> Double {
+        let mixed = sin(Double(value) * 12.9898) * 43758.5453
+        return mixed - floor(mixed)
     }
 }
 
@@ -98,7 +116,7 @@ struct UsdBtcHeroPanel: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         shape
-            .fill(Color.black.opacity(0.58))
+            .fill(Brand.navy.opacity(0.72))
             .overlay {
                 shape.strokeBorder(bitcoinOrange.opacity(0.28), lineWidth: 1)
             }
@@ -144,18 +162,11 @@ struct UsdBtcShareCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image("BrandMark")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 18, height: 18)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                Text("BILLS & BALANCE")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .tracking(1.4)
-                    .foregroundStyle(Color.white.opacity(0.72))
+                BrandMark(size: 22)
+                BrandWordmark(size: 13, textColor: .white)
                 Spacer(minLength: 8)
                 Text("₿")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(bitcoinOrange)
             }
 
@@ -344,7 +355,7 @@ struct UsdBtcThenNowComparison: View {
     private var dark: Bool { isShare || onDark }
 
     private var muted: Color {
-        dark ? Color.white.opacity(0.68) : Color.secondary
+        dark ? Color.white.opacity(0.6) : Color.secondary
     }
 
     private var primary: Color {
@@ -365,7 +376,7 @@ struct UsdBtcThenNowComparison: View {
             )
             Rectangle()
                 .fill(muted.opacity(0.7))
-                .frame(width: isShare ? 16 : 20, height: 1)
+                .frame(width: 20, height: 1)
                 .accessibilityHidden(true)
             column(
                 eyebrow: "Now",
@@ -395,9 +406,9 @@ struct UsdBtcThenNowComparison: View {
             Text(eyebrow.uppercased())
                 .font(.system(size: isShare ? 10 : 11, weight: .semibold, design: .rounded))
                 .tracking(0.8)
-                .foregroundStyle(highlight ? bitcoinOrange.opacity(dark ? 1 : 0.85) : muted)
+                .foregroundStyle(highlight ? bitcoinOrange.opacity(0.85) : muted)
             Text(amountLabel(sats))
-                .font(.system(size: isShare ? 18 : 18, weight: .bold, design: .rounded))
+                .font(.system(size: 18, weight: .bold, design: .rounded))
                 .foregroundStyle(highlight ? bitcoinOrange : primary)
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)
@@ -444,6 +455,10 @@ struct UsdBtcComparisonChart: View {
     private var isCompact: Bool { style == .compact }
 
     private var dark: Bool { style == .share || onDark }
+
+    private var accent: Color {
+        bitcoinOrange
+    }
 
     private var gridColor: Color {
         dark ? Color.white.opacity(0.12) : Color.primary.opacity(0.09)
@@ -555,7 +570,7 @@ struct UsdBtcComparisonChart: View {
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [bitcoinOrange, bitcoinOrange.opacity(0.65)],
+                        colors: [accent, accent.opacity(0.65)],
                         startPoint: .bottom,
                         endPoint: .top
                     )
@@ -660,8 +675,8 @@ struct UsdBtcComparisonChart: View {
                     area,
                     with: .linearGradient(
                         Gradient(colors: [
-                            bitcoinOrange.opacity(dark ? 0.42 : 0.28),
-                            bitcoinOrange.opacity(0.02)
+                            accent.opacity(dark ? 0.42 : 0.28),
+                            accent.opacity(0.02)
                         ]),
                         startPoint: CGPoint(x: plot.midX, y: points.map(\.y).min() ?? plot.minY),
                         endPoint: CGPoint(x: plot.midX, y: plot.maxY)
@@ -689,13 +704,13 @@ struct UsdBtcComparisonChart: View {
 
             if let first = points.first {
                 let dot = Path(ellipseIn: CGRect(x: first.x - 3, y: first.y - 3, width: 6, height: 6))
-                context.fill(dot, with: .color(bitcoinOrange))
+                context.fill(dot, with: .color(accent))
             }
             if let last = points.last {
                 let halo = Path(ellipseIn: CGRect(x: last.x - 7, y: last.y - 7, width: 14, height: 14))
-                context.fill(halo, with: .color(bitcoinOrange.opacity(dark ? 0.24 : 0.16)))
+                context.fill(halo, with: .color(accent.opacity(dark ? 0.24 : 0.16)))
                 let dot = Path(ellipseIn: CGRect(x: last.x - 3.5, y: last.y - 3.5, width: 7, height: 7))
-                context.fill(dot, with: .color(bitcoinOrange))
+                context.fill(dot, with: .color(accent))
                 context.stroke(dot, with: .color(Color.white.opacity(0.9)), lineWidth: 1)
             }
 

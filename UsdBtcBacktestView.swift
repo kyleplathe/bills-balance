@@ -107,8 +107,9 @@ struct UsdBtcBacktestView: View {
         report: UsdBtcReportData
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Bitcoin Deflation", systemImage: "bitcoinsign.circle.fill")
-                .font(.subheadline.weight(.semibold))
+            Text("BITCOIN DEFLATION")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .tracking(1.2)
                 .foregroundStyle(bitcoinOrange)
             UsdBtcStoryHeadline(change: change, billCount: report.bills.count, style: .inApp, onDark: true)
 
@@ -183,13 +184,13 @@ struct UsdBtcBacktestView: View {
                                     .background(
                                         Capsule(style: .continuous)
                                             .fill(included
-                                                  ? bitcoinOrange.opacity(0.22)
+                                                  ? bitcoinOrange.opacity(0.28)
                                                   : Color.white.opacity(0.06))
                                     )
                                     .overlay(
                                         Capsule(style: .continuous)
                                             .strokeBorder(included
-                                                          ? bitcoinOrange.opacity(0.55)
+                                                          ? bitcoinOrange.opacity(0.7)
                                                           : Color.white.opacity(0.08))
                                     )
                             }

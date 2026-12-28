@@ -28,7 +28,7 @@
 - Sample-data screenshot launches skip the notification permission prompt so the first screen is usable.
 - Screenshot launches can sign in to a dedicated cloud account and pull fictional books, leaving personal data untouched.
 
-- Bitcoin Deflation uses a black-and-orange matrix background with an animated ₿ grid. The share card is a cleaner graphic with a large percent and the same matrix.
+- Bitcoin Deflation is a black-and-orange Matrix room: animated ₿ rain, a dark hero panel, and an orange chart. The share card keeps the same look, a huge percent, and the Bills & Balance lockup.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 
