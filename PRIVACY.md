@@ -11,7 +11,7 @@ Accounts, bills, income, and transactions are stored on your device using Core D
 
 ## Optional cloud account
 
-If you sign in, a copy of your ledger is stored in your Supabase project and synced across your devices. Row level security limits that copy to your user. The app uses the anon key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
+If you sign in, a copy of your ledger is stored in your Supabase project and synced across your devices. Row level security limits that copy to your user. The app uses the public publishable key. It does not ship a service-role key. Email and financial info are collected only when sync is on. CoinGecko price requests stay identity-free.
 
 ## Connect Grok
 

@@ -1,1 +1,8 @@
+// Public Supabase client settings. The publishable key is meant to ship in the app;
+// row level security protects each user's data. Never put a secret or service-role key here.
+// https:// is written as https:/$()/ so xcconfig does not treat // as a comment.
+SUPABASE_URL = https:/$()/ydcvzmbafxtrwhrodrvk.supabase.co
+SUPABASE_ANON_KEY = sb_publishable_8MMuGvJyhrqT_g5M0J9LjA_3tYsByQo
+
+// Optional untracked override for a different Supabase project.
 #include? "Supabase.xcconfig"

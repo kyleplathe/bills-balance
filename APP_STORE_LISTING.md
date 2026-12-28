@@ -60,6 +60,10 @@ Connect Grok to the same books you keep on this device. After you sign in and up
 
 Balance opens on grouped account lists, with a switch back to account chips. Bills, Balance, Calendar, and Activity share the updated layout, filters, and charts. Tax reports add editing, profit and loss, and quarterly business sales tax. Account detail keeps the newest month open and collapses older months. Deleted bills and ended recurring series stay deleted after syncing or restoring a backup.
 
+## What’s New (1.2.1)
+
+Fixes an issue that prevented signing in to cloud sync.
+
 ## What’s New (1.1.1)
 
 Fixes a visual glitch on the Bills tab where the "All paid" badge could pulse underneath once every bill for the month was paid. Includes Grok pairing, cloud sync, card reports, and Schedule C totals.

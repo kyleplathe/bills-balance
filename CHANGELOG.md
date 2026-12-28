@@ -6,6 +6,10 @@
 - Sample data includes income, recent spending, and upcoming bills so Activity is not empty.
 - Onboarding and the App Store listing describe the Grok-friendly checkbook and available balance ahead of bank settlement.
 
+## 1.2.1
+
+- Cloud sync sign-in works again. The public Supabase settings now ship with the project, and a Release build fails if they are missing or invalid.
+
 ## 1.2.0
 
 - Account detail keeps the newest month open and collapses older months, so the ledger is not one long scroll.
