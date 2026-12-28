@@ -731,6 +731,27 @@ final class CloudSyncService: ObservableObject {
         lastError = nil
     }
 
+    /// DEBUG screenshot launches sign in to the dedicated sample account and pull
+    /// those books. Personal cloud data is left alone.
+    func pullScreenshotBooks(context: NSManagedObjectContext) async {
+        #if DEBUG
+        guard let email = ScreenshotLaunch.cloudEmail,
+              let password = ScreenshotLaunch.cloudPassword else { return }
+        do {
+            if self.email?.caseInsensitiveCompare(email) != .orderedSame {
+                if self.email != nil {
+                    await signOut()
+                }
+                try await signIn(email: email, password: password)
+            }
+            try await sync(context: context)
+        } catch {
+            lastError = error.localizedDescription
+            status = error.localizedDescription
+        }
+        #endif
+    }
+
     /// Sends a recovery email. The hosted Reset Password template should show `{{ .Token }}`.
     func requestPasswordReset(email: String) async throws {
         let trimmed = CloudPasswordRecovery.normalizedEmail(email)

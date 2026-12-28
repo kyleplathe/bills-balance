@@ -423,17 +423,15 @@ struct SalesTaxPaidCard: View {
 
     private var showsConsumer: Bool {
         switch scope {
-        case .personal: return true
+        case .personal, .all: return true
         case .business: return false
-        case .all: return summary.personal > 0 || summary.business == 0
         }
     }
 
     private var showsBusiness: Bool {
         switch scope {
-        case .personal: return summary.business > 0 || !summary.resaleFlags.isEmpty
-        case .business: return true
-        case .all: return summary.business > 0 || !summary.resaleFlags.isEmpty
+        case .business, .all: return true
+        case .personal: return false
         }
     }
 

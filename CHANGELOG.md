@@ -24,6 +24,11 @@
 - Spending chart bars on Balance and Reports have rounded tops and smooth category gradients that span each individual bar.
 
 - Calendar and Reports use the same compact Personal/Business filter, navy summary cards, backgrounds, and grouped lists as Bills and Balance.
+- Sample data now includes personal and business accounts, grouped balances, a year of activity, and recurring household bills so screenshots and Try Sample Data match a full checkbook.
+- Sample-data screenshot launches skip the notification permission prompt so the first screen is usable.
+- Screenshot launches can sign in to a dedicated cloud account and pull fictional books, leaving personal data untouched.
+
+- Bitcoin Deflation uses a black-and-orange matrix background with an animated ₿ grid. The share card is a cleaner graphic with a large percent and the same matrix.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.
 

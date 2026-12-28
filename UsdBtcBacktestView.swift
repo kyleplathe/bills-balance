@@ -7,11 +7,13 @@ struct UsdBtcBacktestView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if !reportsViewModel.usdBtcAvailableBillNames.isEmpty {
                     storyCard(report: displayedReport)
                 } else if reportsViewModel.usdBtcIsLoading {
                     ProgressView("Loading Bitcoin history…")
+                        .tint(bitcoinOrange)
+                        .foregroundStyle(Color.white.opacity(0.78))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
                 } else {
@@ -20,7 +22,10 @@ struct UsdBtcBacktestView: View {
             }
             .padding(16)
         }
-        .background(UsdBtcPageBackground())
+        .background(UsdBtcMatrixBackground())
+        .hideTopScrollEdgeEffect()
+        .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle("Bitcoin Deflation")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -58,45 +63,39 @@ struct UsdBtcBacktestView: View {
     private func storyCard(report: UsdBtcReportData?) -> some View {
         let change = report.flatMap { BillBtcBacktest.storyChange(from: $0) }
         let averages = report.flatMap { BillBtcBacktest.storyAverages(from: $0) }
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if let report, !report.bills.isEmpty {
-                storyHeader(change: change, averages: averages, report: report)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(UsdBtcCardBackground(prominent: true))
-
-                UsdBtcComparisonChart(
-                    bills: orderedBills(report.bills),
-                    style: .inApp,
-                    colorNames: reportsViewModel.usdBtcAvailableBillNames,
-                    onReorder: { names in
-                        reportsViewModel.setUsdBtcBillOrder(names)
-                    }
-                )
-                .id("\(lookback.rawValue)-\(report.bills.map(\.name).joined(separator: ","))")
+                VStack(alignment: .leading, spacing: 16) {
+                    storyHeader(change: change, averages: averages, report: report)
+                    UsdBtcComparisonChart(
+                        bills: orderedBills(report.bills),
+                        style: .inApp,
+                        colorNames: reportsViewModel.usdBtcAvailableBillNames,
+                        onReorder: { names in
+                            reportsViewModel.setUsdBtcBillOrder(names)
+                        },
+                        onDark: true
+                    )
+                    .id("\(lookback.rawValue)-\(report.bills.map(\.name).joined(separator: ","))")
+                }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardBackground)
+                .background(UsdBtcHeroPanel())
             } else {
                 Text("Turn on a bill to see Bitcoin over time.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.72))
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(cardBackground)
+                    .background(UsdBtcHeroPanel())
             }
 
-            VStack(alignment: .leading, spacing: 14) {
-                lookbackControl(report: report)
-                billChips
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(cardBackground)
+            lookbackControl(report: report)
+            billChips
 
             Text(BillBtcBacktest.historicalDisclaimer)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.48))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
@@ -110,7 +109,7 @@ struct UsdBtcBacktestView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Bitcoin Deflation", systemImage: "bitcoinsign.circle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color(red: 0.969, green: 0.576, blue: 0.102))
+                .foregroundStyle(bitcoinOrange)
             UsdBtcStoryHeadline(change: change, billCount: report.bills.count, style: .inApp, onDark: true)
 
             if let snapshot = BillBtcBacktest.thenNow(from: report) {
@@ -151,7 +150,7 @@ struct UsdBtcBacktestView: View {
             .accessibilityLabel("Lookback")
             Text(BillBtcBacktest.lookbackDataStatus(actualMonths: report?.actualMonths ?? 0))
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.58))
         }
     }
 
@@ -161,12 +160,12 @@ struct UsdBtcBacktestView: View {
             if names.isEmpty {
                 Text("No tracked bills yet.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.72))
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Paid in Bitcoin")
                         .font(.headline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.72))
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
                         ForEach(names, id: \.self) { name in
                             let included = reportsViewModel.isUsdBtcBillIncluded(name)
@@ -177,25 +176,25 @@ struct UsdBtcBacktestView: View {
                                 Text(name)
                                     .lineLimit(1)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(included ? Color.primary : .secondary)
+                                    .foregroundStyle(included ? Color.white : Color.white.opacity(0.55))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 8)
                                     .frame(maxWidth: .infinity)
                                     .background(
                                         Capsule(style: .continuous)
                                             .fill(included
-                                                  ? Color(red: 0.969, green: 0.576, blue: 0.102).opacity(0.18)
-                                                  : Color.primary.opacity(0.05))
+                                                  ? bitcoinOrange.opacity(0.22)
+                                                  : Color.white.opacity(0.06))
                                     )
                                     .overlay(
                                         Capsule(style: .continuous)
                                             .strokeBorder(included
-                                                          ? Color(red: 0.969, green: 0.576, blue: 0.102).opacity(0.45)
-                                                          : Color.clear)
+                                                          ? bitcoinOrange.opacity(0.55)
+                                                          : Color.white.opacity(0.08))
                                     )
                             }
                             .buttonStyle(.plain)
-                            .opacity(included ? 1 : 0.55)
+                            .opacity(included ? 1 : 0.7)
                             .accessibilityAddTraits(included ? [.isSelected] : [])
                         }
                     }
@@ -208,15 +207,11 @@ struct UsdBtcBacktestView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Mark a dollar bill paid from your Bitcoin wallet to see how much less Bitcoin it takes over time.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.72))
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardBackground)
-    }
-
-    private var cardBackground: some View {
-        UsdBtcCardBackground()
+        .background(UsdBtcHeroPanel())
     }
 
     private func shareButton(for report: UsdBtcReportData) -> some View {

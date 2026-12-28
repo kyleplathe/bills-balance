@@ -64,7 +64,8 @@ struct BillsAndBalanceApp: App {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-UITestingSampleData") {
             UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
-            UserDefaults.standard.set(true, forKey: "shouldLoadSampleData")
+            // Cloud screenshot launches pull a dedicated account instead of seeding locally.
+            UserDefaults.standard.set(!ScreenshotLaunch.usesCloudSample, forKey: "shouldLoadSampleData")
         }
         #endif
     }
@@ -120,6 +121,11 @@ struct BillsAndBalanceApp: App {
                 await CloudSyncService.shared.prepareSession()
                 CloudSyncService.shared.startObservingLocalSaves()
                 let screenshotting = ProcessInfo.processInfo.arguments.contains("-UITestingSampleData")
+                if ScreenshotLaunch.usesCloudSample {
+                    await CloudSyncService.shared.pullScreenshotBooks(
+                        context: persistenceController.container.viewContext
+                    )
+                }
                 let minimum: Duration = screenshotting ? .zero : .milliseconds(900)
                 let elapsed = started.duration(to: .now)
                 if elapsed < minimum {
@@ -128,9 +134,11 @@ struct BillsAndBalanceApp: App {
                 withAnimation(screenshotting ? nil : .easeOut(duration: 0.32)) {
                     showSplash = false
                 }
-                await CloudSyncService.shared.syncAutomatically(
-                    context: persistenceController.container.viewContext
-                )
+                if !ScreenshotLaunch.usesCloudSample {
+                    await CloudSyncService.shared.syncAutomatically(
+                        context: persistenceController.container.viewContext
+                    )
+                }
                 await CloudSyncService.shared.waitForActiveSync()
                 // Offline or signed out: continue using the locally cached deletion markers.
                 bootstrap.billViewModel?.finishInitialDeletionSync()

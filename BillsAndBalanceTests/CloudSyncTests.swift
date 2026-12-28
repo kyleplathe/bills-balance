@@ -698,6 +698,7 @@ final class CloudSyncApplyTests: XCTestCase {
         let reports = ReportsViewModel(context: context, bitcoinPriceService: .shared)
         let cards = reports.creditCardMonthReports(for: day)
         XCTAssertEqual(cards.map(\.title), ["Sapphire"])
+        XCTAssertFalse(cards.contains { $0.title == checking.name || $0.title == idle.name })
         XCTAssertEqual(cards.first?.spent, 40)
         XCTAssertEqual(cards.first?.paid, 0)
     }
