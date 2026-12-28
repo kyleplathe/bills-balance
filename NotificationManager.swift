@@ -45,7 +45,16 @@ class NotificationManager: ObservableObject {
         }
     }
 
+    private var isScreenshotLaunch: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-UITestingSampleData")
+        #else
+        false
+        #endif
+    }
+
     func requestAuthorization() {
+        if isScreenshotLaunch { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             guard settings.authorizationStatus == .notDetermined else {
                 DispatchQueue.main.async {
@@ -75,6 +84,7 @@ class NotificationManager: ObservableObject {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             switch settings.authorizationStatus {
             case .notDetermined:
+                if self.isScreenshotLaunch { return }
                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
                     DispatchQueue.main.async {
                         self.authorizationStatus = granted ? .authorized : .denied

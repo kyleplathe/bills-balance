@@ -12,6 +12,10 @@
 - Activity Month combines credit cards into one collapsed summary. Expanding a card shows spending and payments, with a short preview and See all for long lists.
 - Expanded Activity categories show a short payee preview, then Show more.
 
+- Sample data now includes personal and business accounts, grouped balances, a year of activity, and recurring household bills so screenshots and Try Sample Data match a full checkbook.
+- Sample-data screenshot launches skip the notification permission prompt so the first screen is usable.
+- Screenshot launches can sign in to a dedicated cloud account and pull fictional books, leaving personal data untouched.
+
 - Bitcoin Deflation uses the shared dashboard card, with the orange chart as the accent. The share card keeps the dark orange graphic.
 
 - Bills and Balance share a more compact Personal/Business filter, matching summary cards, and grouped lists. Bills uses less space between sections, and Balance has more room inside and between cards.

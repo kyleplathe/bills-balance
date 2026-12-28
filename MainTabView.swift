@@ -16,6 +16,28 @@ enum ScreenshotLaunch {
         #endif
     }
 
+    /// Dedicated screenshot books live on a separate cloud account. Credentials
+    /// come from the launch environment and are never stored in the app.
+    static var cloudEmail: String? {
+        #if DEBUG
+        trimmedEnvironment("SCREENSHOT_CLOUD_EMAIL")
+        #else
+        nil
+        #endif
+    }
+
+    static var cloudPassword: String? {
+        #if DEBUG
+        trimmedEnvironment("SCREENSHOT_CLOUD_PASSWORD")
+        #else
+        nil
+        #endif
+    }
+
+    static var usesCloudSample: Bool {
+        cloudEmail != nil && cloudPassword != nil
+    }
+
     static var initialTab: Int {
         switch scene {
         case "balance", "activity", "account": return 1
@@ -23,6 +45,14 @@ enum ScreenshotLaunch {
         default: return 0
         }
     }
+
+    #if DEBUG
+    private static func trimmedEnvironment(_ key: String) -> String? {
+        let value = ProcessInfo.processInfo.environment[key]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }
+    #endif
 }
 
 struct MainTabView: View {
